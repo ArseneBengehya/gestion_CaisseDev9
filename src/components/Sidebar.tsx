@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '@/src/lib/firebase';
+import { getFirebaseAuth, db } from '@/src/lib/firebase';
+import { signOut } from 'firebase/auth';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
@@ -55,8 +56,13 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
     return () => unsub();
   }, []);
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
     setIsLogoutOpen(false);
+    try {
+      await signOut(getFirebaseAuth());
+    } catch (error) {
+      console.error('Erreur lors de la fermeture de la session Firebase :', error);
+    }
     localStorage.removeItem('caisse_user');
     router.push('/login');
   };
@@ -72,7 +78,7 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
         />
       )}
 
-      <aside
+      <aside data-print-hide
         className={`fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col justify-between overflow-y-auto border-r border-slate-200 bg-white p-3 text-slate-700 shadow-xl transition-transform duration-300 ease-in-out dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:shadow-none md:static md:translate-x-0 md:shadow-none ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}

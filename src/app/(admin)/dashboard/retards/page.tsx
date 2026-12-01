@@ -15,12 +15,14 @@ import {
   type ContributionPaymentRecord,
 } from '@/src/lib/contribution-payments';
 import { normaliserDateFirestore } from '@/src/lib/contribution-months';
-import ExportCsvButton from '@/src/components/ui/ExportCsvButton';
-import type { CsvColumn } from '@/src/lib/export-csv';
+import ExportPdfButton from '@/src/components/ui/ExportPdfButton';
+import type { PdfColumn } from '@/src/lib/export-pdf';
+import { envoyerEmailCaisse } from '@/src/lib/email';
 
 // Import Firestore
 import { collection, onSnapshot, doc } from 'firebase/firestore';
 import { db } from '@/src/lib/firebase';
+import { onSnapshotCached } from '@/src/lib/firestore-cache';
 import PageSkeleton from '@/src/components/ui/PageSkeleton';
 
 interface ContributionData extends ContributionPaymentRecord {
@@ -40,6 +42,7 @@ interface MembreEnRetard {
   id: string;
   nomComplet: string;
   telephone: string;
+  email: string;
   photoUrl?: string;
   moisEnRetard: number;
   montantCotisationDuh: number;
@@ -89,7 +92,7 @@ export default function RetardsPage() {
     moisSpecialActifDepuis: '',
     penaliteRetardActive: true,
     moisRetardAvantPenalite: 2,
-    montantPenalite: 1000,
+    tauxPenalite: 10,
   });
 
   // 1. Écouter la configuration de la Caisse Dev9
@@ -99,7 +102,13 @@ export default function RetardsPage() {
         const data = docSnap.data();
         const cotisationMensuelle = Number(data.cotisationMensuelle ?? 5000);
         const moisRetardAvantPenalite = Number(data.moisRetardAvantPenalite ?? 2);
-        const montantPenalite = Number(data.montantPenalite ?? 1000);
+        const montantPenaliteLegacy = Number(data.montantPenalite ?? 1000);
+        const tauxPenalite = Number(
+          data.tauxPenalite ??
+          (cotisationMensuelle > 0 && moisRetardAvantPenalite > 0
+            ? (montantPenaliteLegacy / (cotisationMensuelle * moisRetardAvantPenalite)) * 100
+            : 10)
+        );
         const cotisationMoisSpecial = Number(data.cotisationMoisSpecial ?? 10000);
         setCaisseConfig({
           dateDebutCaisse: data.dateDebutCaisse || '2025-01-01',
@@ -114,7 +123,10 @@ export default function RetardsPage() {
             Number.isFinite(moisRetardAvantPenalite) && moisRetardAvantPenalite >= 1
               ? Math.floor(moisRetardAvantPenalite)
               : 2,
-          montantPenalite: Number.isFinite(montantPenalite) ? montantPenalite : 1000,
+          tauxPenalite:
+            Number.isFinite(tauxPenalite) && tauxPenalite >= 0 && tauxPenalite <= 100
+              ? tauxPenalite
+              : 10,
         });
       }
       setConfigLoaded(true);
@@ -129,7 +141,7 @@ export default function RetardsPage() {
 
   // 2. Écouter la liste des membres
   useEffect(() => {
-    const unsubMembres = onSnapshot(collection(db, 'membres'), (snapshotMembres) => {
+    const unsubMembres = onSnapshotCached(collection(db, 'membres'), (snapshotMembres) => {
       const list = snapshotMembres.docs.map((d) => {
         const data = d.data();
         return {
@@ -164,7 +176,7 @@ export default function RetardsPage() {
 
   // 3. Écouter les contributions enregistrées
   useEffect(() => {
-    const unsubContributions = onSnapshot(collection(db, 'contributions'), (snapshotContribs) => {
+    const unsubContributions = onSnapshotCached(collection(db, 'contributions'), (snapshotContribs) => {
       const list: ContributionData[] = snapshotContribs.docs.map((d) => {
         const data = d.data();
         return {
@@ -196,7 +208,7 @@ export default function RetardsPage() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'contributions_speciales'), (snapshot) => {
+    const unsubscribe = onSnapshotCached(collection(db, 'contributions_speciales'), (snapshot) => {
       setContributionsSpeciales(snapshot.docs.map((document) => {
         const data = document.data();
         const moisSpecial = typeof data.moisSpecial === 'string' ? data.moisSpecial : '';
@@ -222,7 +234,7 @@ export default function RetardsPage() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'penalites'), (snapshot) => {
+    const unsubscribe = onSnapshotCached(collection(db, 'penalites'), (snapshot) => {
       setPenalites(snapshot.docs.map((document) => {
         const data = document.data();
         return {
@@ -256,7 +268,7 @@ export default function RetardsPage() {
       !contributionsSpecialesLoaded ||
       !membresLoaded ||
       !caisseConfig.penaliteRetardActive ||
-      caisseConfig.montantPenalite <= 0 ||
+      caisseConfig.tauxPenalite <= 0 ||
       membres.length === 0
     ) {
       return;
@@ -276,12 +288,15 @@ export default function RetardsPage() {
             caisseConfig.cotisationMoisSpecial,
             0,
             caisseConfig.moisSpecialActifDepuis
-          ).filter((month) => month.statut !== 'PAYE').map((month) => month.mois);
+          ).filter((month) => month.statut !== 'PAYE').map((month) => ({
+            mois: month.mois,
+            montantRequis: month.montantRequis,
+          }));
           return assurerPenalites(
             membre.id,
             unpaidMonths,
             caisseConfig.moisRetardAvantPenalite,
-            caisseConfig.montantPenalite
+            caisseConfig.tauxPenalite
           );
         }));
       } catch (error) {
@@ -333,6 +348,7 @@ export default function RetardsPage() {
           id: membre.id,
           nomComplet: membre.nomComplet || `${membre.prenom || ''} ${membre.nom || ''}`.trim(),
           telephone: membre.telephone || '',
+          email: membre.email || '',
           photoUrl: membre.photoUrl || membre.avatarUrl || '',
           moisEnRetard,
           montantCotisationDuh,
@@ -346,37 +362,41 @@ export default function RetardsPage() {
     setMembresRetard(resultats);
   }, [membres, contributionsPourStatut, caisseConfig, penalites]);
 
-  // Appeler l'API de relance automatique (Utilisation du Toast)
+  // Envoyer une relance par e-mail.
   const handleSendAutomaticRelance = async (membre: MembreEnRetard) => {
-    if (!membre.telephone) {
-      showToast('error', "Ce membre n'a pas de numéro de téléphone enregistré.");
+    if (!membre.email) {
+      showToast('error', "Ce membre n'a pas d'adresse e-mail enregistrée.");
       return;
     }
 
     setSendingId(membre.id);
 
     try {
-      const response = await fetch('/api/relance-whatsapp', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(membre),
+      await envoyerEmailCaisse({
+        toEmail: membre.email,
+        toName: membre.nomComplet,
+        telephone: membre.telephone,
+        subject: 'Rappel de cotisation - Caisse Dev9',
+        message: [
+          `Bonjour ${membre.nomComplet},`,
+          '',
+          'Sauf erreur de notre part, votre compte présente un retard de cotisation.',
+          `Nombre de mois en retard : ${membre.moisEnRetard}`,
+          `Mois concernés : ${membre.moisImpayesNoms.join(', ')}`,
+          `Cotisations dues : ${membre.montantCotisationDuh.toLocaleString('fr-FR')} FC`,
+          `Pénalités restantes : ${membre.penalite.toLocaleString('fr-FR')} FC`,
+          `Total à régulariser : ${membre.totalDuh.toLocaleString('fr-FR')} FC`,
+          '',
+          'Merci de contacter la trésorerie pour régulariser votre situation.',
+          '',
+        ].join('\n'),
       });
-
-      const resData = await response.json();
-
-      if (response.ok) {
-        setSentSuccessId(membre.id);
-        showToast('success', `Relance WhatsApp envoyée avec succès à ${membre.nomComplet} !`);
-        setTimeout(() => setSentSuccessId(null), 4000);
-      } else {
-        const messageErreur = resData.error || "Impossible d'envoyer la relance";
-        showToast('error', `Erreur d'envoi : ${messageErreur}`);
-      }
+      setSentSuccessId(membre.id);
+      showToast('success', `Relance e-mail envoyée à ${membre.nomComplet}.`);
+      setTimeout(() => setSentSuccessId(null), 4000);
     } catch (error) {
-      console.error("Erreur lors de la relance :", error);
-      showToast('error', "Erreur réseau lors de l'envoi de la relance.");
+      console.error("Erreur lors de l'envoi de la relance e-mail :", error);
+      showToast('error', error instanceof Error ? error.message : "Erreur lors de l'envoi de la relance e-mail.");
     } finally {
       setSendingId(null);
     }
@@ -386,7 +406,7 @@ export default function RetardsPage() {
   const penalitesEnAttente = penalites.reduce((total, penalite) => total + soldePenalite(penalite), 0);
   const penalitesEnregistrees = penalites.reduce((total, penalite) => total + penalite.montantDu, 0);
 
-  const exportColumns: CsvColumn<MembreEnRetard>[] = [
+  const exportColumns: PdfColumn<MembreEnRetard>[] = [
     { header: 'Membre', value: (membre) => membre.nomComplet },
     { header: 'Téléphone', value: (membre) => membre.telephone },
     { header: 'Mois en retard', value: (membre) => membre.moisImpayesNoms.join(', ') },
@@ -417,7 +437,7 @@ export default function RetardsPage() {
             Calculs synchronisés depuis le lancement de la caisse au{' '}
             <strong>{caisseConfig.dateDebutCaisse}</strong> ({caisseConfig.cotisationMensuelle.toLocaleString()} FC/mois).
             {caisseConfig.penaliteRetardActive
-              ? ` Une pénalité de ${caisseConfig.montantPenalite.toLocaleString()} FC est appliquée tous les ${caisseConfig.moisRetardAvantPenalite} mois impayés.`
+              ? ` Une pénalité de ${caisseConfig.tauxPenalite}% du montant exigible est appliquée tous les ${caisseConfig.moisRetardAvantPenalite} mois impayés.`
               : ' Les pénalités de retard sont désactivées.'}
           </p>
         </div>
@@ -480,10 +500,10 @@ export default function RetardsPage() {
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            Signaler un retard au membre en retard
+            Envoyer une relance par e-mail
           </h3>
           <span className="text-xs text-slate-500 dark:text-slate-400">
-            <ExportCsvButton
+            <ExportPdfButton
               filename="rapport-retards-et-relances"
               columns={exportColumns}
               rows={membresRetard}
@@ -551,32 +571,34 @@ export default function RetardsPage() {
                     </p>
                   </div>
 
-                  <button
-                    disabled={sendingId === membre.id}
-                    onClick={() => handleSendAutomaticRelance(membre)}
-                    className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl shadow-sm transition-all ${
-                      sentSuccessId === membre.id
-                        ? 'bg-emerald-100 dark:bg-emerald-950/60 '
-                        : 'bg-blue-500 text-white hover:bg-blue-400 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
-                    }`}
-                  >
-                    {sendingId === membre.id ? (
-                      <>
-                        <Loader2 size={14} className="animate-spin" />
-                        Envoi en cours...
-                      </>
-                    ) : sentSuccessId === membre.id ? (
-                      <>
-                        <CheckCircle2 size={14} />
-                        Envoyé avec succès
-                      </>
-                    ) : (
-                      <>
-                        <Send size={14} />
-                        signaler retard
-                      </>
-                    )}
-                  </button>
+                  <span title={!membre.email ? "Aucune adresse e-mail n'est renseignée pour ce membre." : undefined}>
+                    <button
+                      disabled={sendingId === membre.id || !membre.email}
+                      onClick={() => handleSendAutomaticRelance(membre)}
+                      className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl shadow-sm transition-all ${
+                        sentSuccessId === membre.id
+                          ? 'bg-emerald-100 dark:bg-emerald-950/60 '
+                          : 'bg-blue-500 text-white hover:bg-blue-400 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
+                      }`}
+                    >
+                      {sendingId === membre.id ? (
+                        <>
+                          <Loader2 size={14} className="animate-spin" />
+                          Envoi en cours...
+                        </>
+                      ) : sentSuccessId === membre.id ? (
+                        <>
+                          <CheckCircle2 size={14} />
+                          Envoyé avec succès
+                        </>
+                      ) : (
+                        <>
+                          <Send size={14} />
+                          Envoyer e-mail
+                        </>
+                      )}
+                    </button>
+                  </span>
                 </div>
               </div>
             ))}

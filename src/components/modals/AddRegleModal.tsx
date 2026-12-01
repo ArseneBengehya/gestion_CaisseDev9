@@ -38,7 +38,12 @@ export default function AddRegleModal({ isOpen, onClose, onAdd }: AddRegleModalP
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Ajouter une nouvelle règle">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Ajouter une nouvelle règle"
+      subtitle="Décrivez clairement une règle qui s’applique au groupe."
+    >
       <form onSubmit={handleSubmit} className="space-y-4 p-1">
         <div>
           <label className="block text-xs font-semibold uppercase text-slate-700 dark:text-slate-300 mb-1.5">

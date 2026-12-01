@@ -17,11 +17,18 @@ import {
   EyeOff,
 } from "lucide-react";
 import { getMembreByUid } from "../../../../services/dbService";
+import {
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updateEmail,
+  updatePassword,
+} from "firebase/auth";
 import type { AllocationCotisation, Contribution, Emprunt, Membre } from "../../../../types";
-import Modal from "../../../../components/ui/Modal";
+import Drawer from "../../../../components/ui/Drawer";
 import PageSkeleton from "../../../../components/ui/PageSkeleton";
 import { collection, doc, getDoc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
-import { db } from "../../../../lib/firebase";
+import { db, getFirebaseAuth } from "../../../../lib/firebase";
+import { onSnapshotCached } from "@/src/lib/firestore-cache";
 import { uploadMemberPhoto } from "../../../../lib/member-photo";
 import {
   DATE_DEBUT_CAISSE_PAR_DEFAUT,
@@ -105,14 +112,14 @@ export default function ProfilPage() {
         unsubscribers.push(onSnapshot(doc(db, "membres", dataMembre.id), (snapshot) => {
           if (snapshot.exists()) setMembre({ id: snapshot.id, ...snapshot.data() } as Membre);
         }));
-        unsubscribers.push(onSnapshot(query(collection(db, "contributions"), where("membreId", "==", dataMembre.id)), (snapshot) => {
+        unsubscribers.push(onSnapshotCached(query(collection(db, "contributions"), where("membreId", "==", dataMembre.id)), (snapshot) => {
           setContributions(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Contribution)));
           markFinancialSourceLoaded("contributions");
         }, (error) => {
           console.error("Erreur lors du chargement des contributions du profil :", error);
           markFinancialSourceLoaded("contributions", true);
         }));
-        unsubscribers.push(onSnapshot(query(collection(db, "contributions_speciales"), where("membreId", "==", dataMembre.id)), (snapshot) => {
+        unsubscribers.push(onSnapshotCached(query(collection(db, "contributions_speciales"), where("membreId", "==", dataMembre.id)), (snapshot) => {
           setContributionsSpeciales(snapshot.docs.map((item) => {
             const data = item.data();
             const moisSpecial = typeof data.moisSpecial === "string" ? data.moisSpecial : "";
@@ -139,7 +146,7 @@ export default function ProfilPage() {
           console.error("Erreur lors du chargement des contributions spéciales du profil :", error);
           markFinancialSourceLoaded("contributions-speciales", true);
         }));
-        unsubscribers.push(onSnapshot(query(collection(db, "penalites"), where("membreId", "==", dataMembre.id)), (snapshot) => {
+        unsubscribers.push(onSnapshotCached(query(collection(db, "penalites"), where("membreId", "==", dataMembre.id)), (snapshot) => {
           setPenalites(snapshot.docs.map((item) => {
             const data = item.data();
             return {
@@ -159,7 +166,7 @@ export default function ProfilPage() {
           console.error("Erreur lors du chargement des pénalités du profil :", error);
           markFinancialSourceLoaded("penalites", true);
         }));
-        unsubscribers.push(onSnapshot(query(collection(db, "emprunts"), where("membreId", "==", dataMembre.id)), (snapshot) => {
+        unsubscribers.push(onSnapshotCached(query(collection(db, "emprunts"), where("membreId", "==", dataMembre.id)), (snapshot) => {
           setEmprunts(snapshot.docs.map((item) => {
             const data = item.data();
             const montantTotalARembourser = Number(data.montantTotalARembourser ?? data.montantEmprunte ?? 0);
@@ -262,13 +269,40 @@ export default function ProfilPage() {
     setIsSaving(true);
     setSaveError("");
     try {
-      const changeMotDePasse = motDePasseActuel.length > 0 || nouveauMotDePasse.length > 0;
-      if (changeMotDePasse) {
-        if (!motDePasseActuel || !nouveauMotDePasse) {
-          setSaveError("Saisissez votre mot de passe actuel et votre nouveau mot de passe.");
-          return;
-        }
+      const passwordFieldsTouched = motDePasseActuel.length > 0 || nouveauMotDePasse.length > 0;
+      const changeMotDePasse = nouveauMotDePasse.length > 0;
+      const emailUpdated = email.trim().toLowerCase();
+      const changeEmail = emailUpdated !== (membre.email || "").trim().toLowerCase();
+      const firebaseAccount = Boolean(membre.authUid);
+      const authUser = firebaseAccount ? getFirebaseAuth().currentUser : null;
+      if (firebaseAccount && (!authUser || authUser.uid !== membre.authUid)) {
+        throw new Error("Votre session d'authentification a expiré. Reconnectez-vous avant de modifier le profil.");
+      }
 
+      if (changeMotDePasse && !motDePasseActuel) {
+        setSaveError("Saisissez votre mot de passe actuel et votre nouveau mot de passe.");
+        return;
+      }
+
+      if (firebaseAccount && changeEmail && !motDePasseActuel) {
+        setSaveError("Saisissez votre mot de passe actuel pour confirmer le changement d’adresse e-mail.");
+        return;
+      }
+
+      if (passwordFieldsTouched && !changeMotDePasse && !(firebaseAccount && changeEmail)) {
+        setSaveError("Saisissez votre mot de passe actuel et votre nouveau mot de passe.");
+        return;
+      }
+
+      if (firebaseAccount && authUser && (changeMotDePasse || changeEmail)) {
+        const currentEmail = authUser.email || membre.email || "";
+        await reauthenticateWithCredential(
+          authUser,
+          EmailAuthProvider.credential(currentEmail, motDePasseActuel)
+        );
+        if (changeEmail) await updateEmail(authUser, emailUpdated);
+        if (changeMotDePasse) await updatePassword(authUser, nouveauMotDePasse);
+      } else if (changeMotDePasse) {
         const membreSnapshot = await getDoc(doc(db, "membres", membre.id));
         if (!membreSnapshot.exists() || membreSnapshot.data().motDePasse !== motDePasseActuel) {
           setSaveError("Votre mot de passe actuel est incorrect.");
@@ -285,12 +319,12 @@ export default function ProfilPage() {
         prenom,
         nom,
         telephone: telephone.trim(),
-        email: email.trim(),
+        email: emailUpdated,
         photoUrl,
         avatarUrl: photoUrl,
-        ...(changeMotDePasse ? { motDePasse: nouveauMotDePasse } : {}),
+        ...(!firebaseAccount && changeMotDePasse ? { motDePasse: nouveauMotDePasse } : {}),
       });
-      const updated = { ...membre, nomComplet: nomComplet.trim(), prenom, nom, telephone: telephone.trim(), email: email.trim(), photoUrl, avatarUrl: photoUrl };
+      const updated = { ...membre, nomComplet: nomComplet.trim(), prenom, nom, telephone: telephone.trim(), email: emailUpdated, photoUrl, avatarUrl: photoUrl };
       setMembre(updated);
       localStorage.setItem("caisse_user", JSON.stringify({
         id: membre.id,
@@ -483,7 +517,13 @@ export default function ProfilPage() {
       </div>
 
       {/* Modal de Modification */}
-      <Modal isOpen={isEditOpen} onClose={() => setIsEditOpen(false)} title="Modifier mon profil" maxWidth="md">
+      <Drawer
+        isOpen={isEditOpen}
+        onClose={() => setIsEditOpen(false)}
+        title="Modifier mon profil"
+        subtitle="Mettez à jour vos informations personnelles et vos accès."
+        position="right"
+      >
         <form onSubmit={saveProfile} className="space-y-4">
           <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/50">
             <div className="h-16 w-16 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
@@ -533,7 +573,7 @@ export default function ProfilPage() {
           </button>
           {saveError && <p role="alert" className="text-center text-xs font-semibold text-rose-600 dark:text-rose-400">{saveError}</p>}
         </form>
-      </Modal>
+      </Drawer>
     </div>
   );
 }

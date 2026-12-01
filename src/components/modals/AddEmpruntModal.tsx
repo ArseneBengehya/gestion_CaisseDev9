@@ -71,7 +71,13 @@ export default function AddEmpruntModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Octroyer un Emprunt" maxWidth="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Octroyer un emprunt"
+      subtitle="Sélectionnez le membre, le montant et l’échéance selon les paliers configurés."
+      maxWidth="md"
+    >
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Sélection du membre */}
         <div>

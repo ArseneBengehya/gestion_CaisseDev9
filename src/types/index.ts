@@ -14,6 +14,7 @@ export interface Membre {
   avatarUrl?: string; // Ancien nom éventuellement présent dans les documents existants
   photoUrl?: string; // URL de la photo stockée dans Firebase Storage
   role?: Role;
+  authUid?: string;
   motDePasse?: string; // Conservé pour compatibilité avec le schéma actuel
   dateAdhesion?: string; // Format ISO: 'YYYY-MM-DD'
   statut: 'ACTIF' | 'INACTIF';
@@ -118,6 +119,8 @@ export interface RegleCaisse {
   penaliteRetardActive: boolean;
   moisRetardAvantPenalite: number;
   montantPenalite: number;
+  tauxPenalite?: number;
+  reserveMinimumPercent?: number;
   frequenceRappelJours: number; // Ex: Tous les 30 jours
 }
 

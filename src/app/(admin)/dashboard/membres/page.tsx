@@ -2,9 +2,24 @@
 
 import React, { useState, useEffect } from 'react';
 import { UserPlus, CheckCircle, AlertCircle, Shield } from 'lucide-react';
+import { createUserWithEmailAndPassword, deleteUser, type User } from 'firebase/auth';
 
 // Importation de notre base de données Firestore
-import { collection, onSnapshot, setDoc, updateDoc, deleteDoc, doc,} from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  documentId,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+  startAfter,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { Membre } from '@/src/types';
 import DataTable, { Column } from '@/src/components/ui/DataTable';
 import Toast from '@/src/components/ui/Toast';
@@ -12,14 +27,49 @@ import ConfirmDeleteModal from '@/src/components/ui/ConfirmDeleteModal';
 import AddMembreModal from '@/src/components/modals/AddMembreModal';
 import EditMembreModal from '@/src/components/modals/EditMembreModal';
 import ViewMembreModal from '@/src/components/modals/ViewMembreModal';
-import { db } from '@/src/lib/firebase';
+import { db, getFirebaseAuth, getMemberProvisioningAuth } from '@/src/lib/firebase';
+import { onSnapshotCached } from '@/src/lib/firestore-cache';
 import { uploadMemberPhoto } from '@/src/lib/member-photo';
 import { addNotification } from '@/src/services/dbService';
 import PageSkeleton from '@/src/components/ui/PageSkeleton';
+import { envoyerEmailCaisse } from '@/src/lib/email';
+
+const PAGE_SIZE = 50;
+
+const mapMembre = (docSnap: QueryDocumentSnapshot<DocumentData>): Membre => {
+  const data = docSnap.data();
+  return {
+    id: docSnap.id,
+    nom: data.nom || '',
+    prenom: data.prenom || '',
+    nomComplet: data.nomComplet || `${data.prenom || ''} ${data.nom || ''}`.trim(),
+    telephone: data.telephone || '',
+    email: data.email || '',
+    photoUrl: data.photoUrl || data.avatarUrl || '',
+    avatarUrl: data.avatarUrl || data.photoUrl || '',
+    motDePasse: data.motDePasse || '',
+    statut: data.statut || 'ACTIF',
+    role: data.role || 'MEMBRE',
+    authUid: typeof data.authUid === 'string' ? data.authUid : undefined,
+    statutCotisation: data.statutCotisation || 'A jour',
+    montantTotalCotise: data.montantTotalCotise || 0,
+    detteActuelle: data.detteActuelle || 0,
+    moisPayes: data.moisPayes || [],
+    avancesMoisFuturs: data.avancesMoisFuturs || 0,
+    createdAt: data.createdAt || '',
+  } as Membre;
+};
+
+const membresSansDoublons = (membres: Membre[]): Membre[] =>
+  Array.from(new Map(membres.map((membre) => [membre.id, membre])).values());
 
 export default function MembresPage() {
   const [membres, setMembres] = useState<Membre[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [hasMoreMembers, setHasMoreMembers] = useState(false);
+  const [isLoadingMoreMembers, setIsLoadingMoreMembers] = useState(false);
+  const memberCursor = React.useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const memberCursorId = React.useRef('');
 
   // État Toast
   const [toast, setToast] = useState<{
@@ -43,37 +93,28 @@ export default function MembresPage() {
 
   // 1. LIRE LES MEMBRES DEPUIS FIRESTORE EN TEMPS RÉEL
   useEffect(() => {
-    const membresRef = collection(db, 'membres');
+    const firstPageQuery = query(
+      collection(db, 'membres'),
+      orderBy(documentId()),
+      limit(PAGE_SIZE)
+    );
 
-    const unsubscribe = onSnapshot(
-      membresRef,
+    const unsubscribe = onSnapshotCached(
+      firstPageQuery,
       (snapshot) => {
-        const membresData: Membre[] = snapshot.docs.map((docSnap) => {
-          const data = docSnap.data();
-          return {
-            id: docSnap.id,
-            nom: data.nom || '',
-            prenom: data.prenom || '',
-            nomComplet:
-              data.nomComplet ||
-              `${data.prenom || ''} ${data.nom || ''}`.trim(),
-            telephone: data.telephone || '',
-            email: data.email || '',
-            photoUrl: data.photoUrl || data.avatarUrl || '',
-            avatarUrl: data.avatarUrl || data.photoUrl || '',
-            motDePasse: data.motDePasse || '',
-            statut: data.statut || 'ACTIF',
-            role: data.role || 'MEMBRE',
-            statutCotisation: data.statutCotisation || 'A jour',
-            montantTotalCotise: data.montantTotalCotise || 0,
-            detteActuelle: data.detteActuelle || 0,
-            moisPayes: data.moisPayes || [],
-            avancesMoisFuturs: data.avancesMoisFuturs || 0,
-            createdAt: data.createdAt || '',
-          } as Membre;
-        });
+        const membresData = snapshot.docs.map(mapMembre);
+        const firstPageIds = new Set(membresData.map((membre) => membre.id));
 
-        setMembres(membresData);
+        setMembres((current) => membresSansDoublons([
+          ...membresData,
+          ...current.filter((membre) => !firstPageIds.has(membre.id)),
+        ]));
+        const firstPageCursor = snapshot.docs[snapshot.docs.length - 1] || null;
+        if (firstPageCursor && firstPageCursor.id >= memberCursorId.current) {
+          memberCursor.current = firstPageCursor;
+          memberCursorId.current = firstPageCursor.id;
+        }
+        setHasMoreMembers((current) => current || snapshot.docs.length === PAGE_SIZE);
         setIsLoading(false);
       },
       (error) => {
@@ -86,6 +127,31 @@ export default function MembresPage() {
     return () => unsubscribe();
   }, []);
 
+  const handleLoadMoreMembers = async () => {
+    if (!memberCursor.current || isLoadingMoreMembers || !hasMoreMembers) return;
+    setIsLoadingMoreMembers(true);
+    try {
+      const nextPage = await getDocs(query(
+        collection(db, 'membres'),
+        orderBy(documentId()),
+        startAfter(memberCursor.current),
+        limit(PAGE_SIZE)
+      ));
+      const nextMembers = nextPage.docs.map(mapMembre);
+      setMembres((current) => membresSansDoublons([...current, ...nextMembers]));
+      memberCursor.current = nextPage.docs.length
+        ? nextPage.docs[nextPage.docs.length - 1]
+        : memberCursor.current;
+      if (memberCursor.current) memberCursorId.current = memberCursor.current.id;
+      setHasMoreMembers(nextPage.docs.length === PAGE_SIZE);
+    } catch (error) {
+      console.error('Erreur lors du chargement de membres supplémentaires :', error);
+      showToast('error', 'Impossible de charger la page suivante des membres.');
+    } finally {
+      setIsLoadingMoreMembers(false);
+    }
+  };
+
   // 2. AJOUTER UN MEMBRE AVEC VÉRIFICATION DES DOUBLONS (Téléphone / Email)
   const handleAddMembre = async (data: {
     nomComplet: string;
@@ -93,25 +159,35 @@ export default function MembresPage() {
     email: string;
     role: 'ADMIN' | 'MEMBRE';
     photoFile: File | null;
-    motDePasse: string;
-    envoyerWhatsApp: boolean;
   }) => {
+    const adminUser = getFirebaseAuth().currentUser;
+    if (!adminUser) {
+      throw new Error('Votre session administrateur doit être liée à Firebase Auth. Déconnectez-vous puis reconnectez-vous.');
+    }
+
     const telephoneClean = data.telephone.trim();
     const emailClean = data.email.trim().toLowerCase();
+    if (!emailClean) {
+      throw new Error('Une adresse e-mail est nécessaire pour envoyer le lien de création du mot de passe.');
+    }
 
     // Vérification si le numéro de téléphone existe déjà
-    const telephoneExiste = membres.some(
-      (m) => m.telephone.trim() === telephoneClean
-    );
+    const telephoneExiste = !(await getDocs(query(
+      collection(db, 'membres'),
+      where('telephone', '==', telephoneClean),
+      limit(1)
+    ))).empty;
     if (telephoneExiste) {
       throw new Error(`Impossible d'ajouter le membre car ce numéro (${data.telephone}) est déjà enregistré. Entrez un nouveau numéro.`);
     }
 
     // Vérification si l'e-mail existe déjà (uniquement si l'e-mail est renseigné)
     if (emailClean) {
-      const emailExiste = membres.some(
-        (m) => m.email && m.email.trim().toLowerCase() === emailClean
-      );
+      const emailExiste = !(await getDocs(query(
+        collection(db, 'membres'),
+        where('email', '==', emailClean),
+        limit(1)
+      ))).empty;
       if (emailExiste) {
         throw new Error(`Impossible d'ajouter le membre car cet e-mail (${data.email}) est déjà enregistré. Entrez un nouvel e-mail.`);
       }
@@ -127,15 +203,51 @@ export default function MembresPage() {
         ? await uploadMemberPhoto(data.photoFile, membreRef.id)
         : '';
 
+      const provisioningAuth = await getMemberProvisioningAuth();
+      provisioningAuth.languageCode = 'fr';
+      const temporaryPassword = window.crypto.randomUUID().replace(/-/g, '');
+      let authUid: string;
+      let newlyCreatedAuthUser: User | null = null;
+      try {
+        const authCredential = await createUserWithEmailAndPassword(
+          provisioningAuth,
+          emailClean,
+          temporaryPassword
+        );
+        authUid = authCredential.user.uid;
+        newlyCreatedAuthUser = authCredential.user;
+      } catch (authError) {
+        const firebaseError = authError as { code?: string };
+        if (firebaseError.code !== 'auth/email-already-in-use') throw authError;
+
+        const response = await fetch('/api/members/send-welcome', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${await adminUser.getIdToken()}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'resolve-existing-auth', email: emailClean }),
+        });
+        const result = await response.json() as { authUid?: unknown; error?: unknown };
+        if (!response.ok || typeof result.authUid !== 'string') {
+          throw new Error(
+            typeof result.error === 'string'
+              ? result.error
+              : 'Cette adresse e-mail est déjà utilisée par un compte Firebase qui ne peut pas être associé.'
+          );
+        }
+        authUid = result.authUid;
+      }
+
       const nouveauMembre = {
         nom,
         prenom,
         nomComplet: data.nomComplet,
         telephone: telephoneClean,
-        email: data.email || '',
+        email: emailClean,
         photoUrl,
         avatarUrl: photoUrl,
-        motDePasse: data.motDePasse,
+        authUid,
         statut: 'ACTIF',
         role: data.role || 'MEMBRE',
         statutCotisation: 'A jour',
@@ -146,32 +258,94 @@ export default function MembresPage() {
         createdAt: new Date().toISOString(),
       };
 
-      await setDoc(membreRef, nouveauMembre);
-      await addNotification({
-        membreId: 'TOUS',
-        titre: 'Nouvelle inscription',
-        message: `${data.nomComplet} vient d'être enregistré comme membre de la caisse.`,
-        type: 'info',
-      });
-
-      if (data.envoyerWhatsApp) {
-        try {
-          await fetch('/api/relance-whatsapp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              telephone: data.telephone,
-              nomComplet: data.nomComplet,
-              motDePasse: data.motDePasse,
-              role: data.role,
-            }),
-          });
-        } catch (waErr) {
-          console.error("Erreur d'envoi WhatsApp :", waErr);
+      try {
+        await setDoc(membreRef, nouveauMembre);
+      } catch (firestoreError) {
+        if (newlyCreatedAuthUser) {
+          try {
+            await deleteUser(newlyCreatedAuthUser);
+          } catch (rollbackError) {
+            console.error('Impossible de supprimer le compte Firebase Auth après l’échec Firestore :', rollbackError);
+          }
         }
+        throw firestoreError;
       }
 
-      showToast('success', `Membre ${data.nomComplet} ajouté avec succès !`);
+      setMembres((current) => membresSansDoublons([
+        { ...nouveauMembre, id: membreRef.id } as Membre,
+        ...current,
+      ]));
+
+      let emailErreur: string | null = null;
+      try {
+        const response = await fetch('/api/members/send-welcome', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${await adminUser.getIdToken()}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ memberId: membreRef.id }),
+        });
+        const result = await response.json() as { error?: unknown; passwordSetupLink?: unknown };
+        if (!response.ok) {
+          throw new Error(
+            typeof result.error === 'string'
+              ? result.error
+              : 'Le lien de configuration du mot de passe n’a pas pu être généré.'
+          );
+        }
+        if (typeof result.passwordSetupLink !== 'string' || !result.passwordSetupLink) {
+          throw new Error('Le serveur n’a pas renvoyé le lien de configuration du mot de passe.');
+        }
+        await envoyerEmailCaisse({
+          toEmail: emailClean,
+          toName: data.nomComplet,
+          telephone: telephoneClean,
+          role: data.role === 'ADMIN' ? 'Administrateur' : 'Membre',
+          subject: 'Bienvenue dans la Caisse Dev9',
+          message: [
+            `Bonjour ${data.nomComplet},`,
+            '',
+            'Votre compte dans la Caisse Dev9 a été créé.',
+            `Téléphone : ${telephoneClean}`,
+            `Adresse e-mail : ${emailClean}`,
+            '',
+            'Cliquez sur le lien ci-dessous pour choisir votre mot de passe avant votre première connexion :',
+            result.passwordSetupLink,
+            '',
+            'Ce lien est à usage unique.',
+            '',
+            'Caisse Dev9',
+          ].join('\n'),
+          passwordSetupLink: result.passwordSetupLink,
+        });
+      } catch (emailError) {
+        console.error("Erreur d'envoi du courriel de bienvenue :", emailError);
+        emailErreur = emailError instanceof Error
+          ? emailError.message
+          : "Le courriel de bienvenue n'a pas pu être envoyé.";
+      }
+
+      try {
+        await addNotification({
+          membreId: 'TOUS',
+          titre: 'Nouvelle inscription',
+          message: `${data.nomComplet} vient d'être enregistré comme membre de la caisse.`,
+          type: 'info',
+        });
+      } catch (notificationError) {
+        console.error('Erreur lors de la notification de la nouvelle inscription :', notificationError);
+      }
+
+      const avertissements = [
+        emailErreur && `Le membre est créé, mais l’e-mail de bienvenue avec le lien n’a pas été envoyé : ${emailErreur}`,
+      ].filter(Boolean);
+      showToast(
+        avertissements.length ? 'error' : 'success',
+        avertissements.length
+          ? `Membre créé. ${avertissements.join(' ')}`
+          : `Membre ${data.nomComplet} créé. Le courriel de bienvenue avec le lien sécurisé a été envoyé.`
+      );
     } catch (error) {
       console.error("Erreur lors de l'ajout du membre :", error);
       const message = error instanceof Error ? error.message : "L'enregistrement a échoué.";
@@ -186,31 +360,12 @@ export default function MembresPage() {
   ) => {
     try {
       const membreRef = doc(db, 'membres', membreModifie.id);
-
-      const n = membreModifie.nomComplet
-        ? membreModifie.nomComplet.trim().split(' ')
-        : [membreModifie.prenom, membreModifie.nom];
-      const prenom = n[0] || '';
-      const nom = n.slice(1).join(' ') || prenom;
-      const nomComplet = membreModifie.nomComplet || `${prenom} ${nom}`;
-
-      const photoUrl = membreModifie.photoFile
-        ? await uploadMemberPhoto(membreModifie.photoFile, membreModifie.id)
-        : membreModifie.photoUrl || membreModifie.avatarUrl || '';
-
       await updateDoc(membreRef, {
-        nom,
-        prenom,
-        nomComplet,
-        telephone: membreModifie.telephone,
-        email: membreModifie.email || '',
-        photoUrl,
-        avatarUrl: photoUrl,
         statut: membreModifie.statut || 'ACTIF',
         role: membreModifie.role || 'MEMBRE',
       });
 
-      showToast('success', 'Les informations du membre ont été mises à jour !');
+      showToast('success', 'Le rôle et le statut du membre ont été mis à jour !');
     } catch (error) {
       console.error('Erreur lors de la modification :', error);
       showToast('error', 'Impossible de modifier le membre.');
@@ -360,6 +515,9 @@ export default function MembresPage() {
             setIsEditOpen(true);
           }}
           onDelete={(item) => setMemberToDelete(item)}
+          hasMore={hasMoreMembers}
+          isLoadingMore={isLoadingMoreMembers}
+          onLoadMore={handleLoadMoreMembers}
         />
       )}
 

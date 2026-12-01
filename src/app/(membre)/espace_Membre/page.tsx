@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { onSnapshotCached } from "@/src/lib/firestore-cache";
 import {
   Wallet,
   HandCoins,
@@ -133,7 +134,7 @@ export default function EspaceMembrePage() {
       markSummarySourceLoaded("config");
     }));
 
-    unsubscribers.push(onSnapshot(collection(db, "contributions"), (snapshot) => {
+    unsubscribers.push(onSnapshotCached(collection(db, "contributions"), (snapshot) => {
       const rows = snapshot.docs.map((item): ContributionRow => ({ id: item.id, ...item.data() }));
       setTotalRegularContributions(rows.reduce((sum, row) => sum + Number(row.montantVerse ?? row.montantTotal ?? 0), 0));
       setMemberContributions(rows.filter((row) => row.membreId === session.id));
@@ -148,7 +149,7 @@ export default function EspaceMembrePage() {
       markSummarySourceLoaded("contributions");
     }));
 
-    unsubscribers.push(onSnapshot(collection(db, "contributions_speciales"), (snapshot) => {
+    unsubscribers.push(onSnapshotCached(collection(db, "contributions_speciales"), (snapshot) => {
       const specialRows = snapshot.docs.map((item) => {
         const data = item.data();
         const month = typeof data.moisSpecial === "string" ? data.moisSpecial : "";
@@ -188,7 +189,7 @@ export default function EspaceMembrePage() {
       markSummarySourceLoaded("contributions-speciales");
     }));
 
-    unsubscribers.push(onSnapshot(collection(db, "depenses"), (snapshot) => {
+    unsubscribers.push(onSnapshotCached(collection(db, "depenses"), (snapshot) => {
       const rows = snapshot.docs.map((item): ExpenseRow => ({ id: item.id, ...item.data() }));
       setTotalExpenses(rows.reduce((sum, row) => sum + Number(row.montant || 0), 0));
       setMovements((current) => [
@@ -202,7 +203,7 @@ export default function EspaceMembrePage() {
       markSummarySourceLoaded("depenses");
     }));
 
-    unsubscribers.push(onSnapshot(collection(db, "emprunts"), (snapshot) => {
+    unsubscribers.push(onSnapshotCached(collection(db, "emprunts"), (snapshot) => {
       const allLoans = snapshot.docs.map((item) => {
         const data = item.data();
         const total = Number(data.montantTotalARembourser ?? data.montantEmprunte ?? 0);
@@ -234,7 +235,7 @@ export default function EspaceMembrePage() {
       markSummarySourceLoaded("emprunts");
     }));
 
-    unsubscribers.push(onSnapshot(collection(db, "paiements_emprunts"), (snapshot) => {
+    unsubscribers.push(onSnapshotCached(collection(db, "paiements_emprunts"), (snapshot) => {
       const rows = snapshot.docs.map((item): MovementRow => {
         const data = item.data();
         return {
@@ -257,7 +258,7 @@ export default function EspaceMembrePage() {
       markSummarySourceLoaded("paiements-emprunts");
     }));
 
-    unsubscribers.push(onSnapshot(collection(db, "paiements_penalites"), (snapshot) => {
+    unsubscribers.push(onSnapshotCached(collection(db, "paiements_penalites"), (snapshot) => {
       const rows = snapshot.docs.map((item): MovementRow => {
         const data = item.data();
         return {
@@ -475,7 +476,13 @@ export default function EspaceMembrePage() {
       </div>
 
       {/* Modaux */}
-      <Modal isOpen={monthModal !== null} onClose={() => setMonthModal(null)} title={monthModal === "paid" ? "Mois payés" : monthModal === "unpaid" ? "Mois impayés" : "Mois en avance"} maxWidth="sm">
+      <Modal
+        isOpen={monthModal !== null}
+        onClose={() => setMonthModal(null)}
+        title={monthModal === "paid" ? "Mois payés" : monthModal === "unpaid" ? "Mois impayés" : "Mois en avance"}
+        subtitle="Consultez les périodes correspondant à cette situation."
+        maxWidth="sm"
+      >
         <div className="space-y-2">
           {(monthModal === "paid" ? months.paid : monthModal === "unpaid" ? months.unpaid : months.advance).length ? (
             (monthModal === "paid" ? months.paid : monthModal === "unpaid" ? months.unpaid : months.advance).map((month) => (
@@ -485,7 +492,13 @@ export default function EspaceMembrePage() {
         </div>
       </Modal>
 
-      <Modal isOpen={loanModal} onClose={() => setLoanModal(false)} title="Détail de mes emprunts" maxWidth="lg">
+      <Modal
+        isOpen={loanModal}
+        onClose={() => setLoanModal(false)}
+        title="Détail de mes emprunts"
+        subtitle="Consultez les montants empruntés, remboursés et restant dus."
+        maxWidth="lg"
+      >
         {loans.length ? (
           <div className="space-y-3">
             {loans.map((loan) => (

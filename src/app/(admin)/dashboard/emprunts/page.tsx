@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { HandCoins, PlusCircle, Clock, Edit, Banknote } from 'lucide-react';
+import Link from 'next/link';
+import { HandCoins, PlusCircle, Clock, Edit, Banknote, History, LoaderCircle } from 'lucide-react';
 import { Emprunt, Membre } from '@/src/types';
 import DataTable, { Column } from '@/src/components/ui/DataTable';
 import AddEmpruntModal from '@/src/components/modals/AddEmpruntModal';
@@ -10,12 +11,33 @@ import PayEmpruntModal from '@/src/components/modals/PayEmpruntModal';
 import Toast from '@/src/components/ui/Toast';
 
 // Import Firestore
-import {collection,onSnapshot,addDoc,updateDoc,doc,} from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, doc, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/src/lib/firebase';
+import { onSnapshotCached } from '@/src/lib/firestore-cache';
 import { addNotification } from '@/src/services/dbService';
-import { exportCsv, type CsvColumn } from '@/src/lib/export-csv';
+import { exportPdf, type PdfColumn } from '@/src/lib/export-pdf';
 import PageSkeleton from '@/src/components/ui/PageSkeleton';
-import { dateEcheanceSelonDelai, enregistrerPaiementEmprunt, PalierPret, PALIERS_PRETS_PAR_DEFAUT, trouverPalierPret,} from '@/src/lib/loans';
+import { dateEcheanceSelonDelai, enregistrerPaiementEmprunt, PalierPret, trouverPalierPret,} from '@/src/lib/loans';
+import { isCaisseConfigComplete } from '@/src/lib/caisse-config';
+import { fetchCaisseCashBalance } from '@/src/lib/cash-balance';
+import Modal from '@/src/components/ui/Modal';
+
+interface PaiementEmprunt {
+  id: string;
+  empruntId: string;
+  membreId: string;
+  nomMembre: string;
+  montantVerse: number;
+  modePaiement: string;
+  datePaiement: string;
+}
+
+const formatDatePaiement = (value: string): string => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+};
 
 const estDansDelaiModification = (emprunt: Emprunt, maintenant: number): boolean => {
   const dateCreation = Date.parse(emprunt.createdAt || emprunt.dateEmprunt);
@@ -26,7 +48,10 @@ const estDansDelaiModification = (emprunt: Emprunt, maintenant: number): boolean
 export default function EmpruntsPage() {
   const [emprunts, setEmprunts] = useState<Emprunt[]>([]);
   const [membres, setMembres] = useState<Membre[]>([]);
-  const [paliers, setPaliers] = useState<PalierPret[]>(PALIERS_PRETS_PAR_DEFAUT);
+  const [paliers, setPaliers] = useState<PalierPret[]>([]);
+  const [reserveMinimumPercent, setReserveMinimumPercent] = useState(30);
+  const [configLoaded, setConfigLoaded] = useState(false);
+  const [isCaisseConfigured, setIsCaisseConfigured] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isPaying, setIsPaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
@@ -35,6 +60,10 @@ export default function EmpruntsPage() {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isPayOpen, setIsPayOpen] = useState(false);
   const [selectedEmprunt, setSelectedEmprunt] = useState<Emprunt | null>(null);
+  const [historyEmprunt, setHistoryEmprunt] = useState<Emprunt | null>(null);
+  const [paiementsEmprunt, setPaiementsEmprunt] = useState<PaiementEmprunt[]>([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
 
   // État Toast pour les notifications
   const [toast, setToast] = useState<{
@@ -49,13 +78,32 @@ export default function EmpruntsPage() {
     }, 5000);
   }, []);
 
+  const canCreateLoans = configLoaded && isCaisseConfigured && paliers.length > 0;
+
   useEffect(() => {
     const unsubscribe = onSnapshot(doc(db, 'settings', 'caisse_config'), (snapshot) => {
-      if (!snapshot.exists()) return;
+      if (!snapshot.exists()) {
+        setPaliers([]);
+        setIsCaisseConfigured(false);
+        setConfigLoaded(true);
+        return;
+      }
       const data = snapshot.data();
+      setIsCaisseConfigured(isCaisseConfigComplete(data));
+      const reservePercent = Number(data.reserveMinimumPercent ?? 30);
+      setReserveMinimumPercent(
+        Number.isFinite(reservePercent) && reservePercent >= 0 && reservePercent <= 100
+          ? reservePercent
+          : 30
+      );
       if (Array.isArray(data.paliersPrets)) setPaliers(data.paliersPrets as PalierPret[]);
+      else setPaliers([]);
+      setConfigLoaded(true);
     }, (error) => {
       console.error('Erreur de chargement des règles d’emprunt :', error);
+      setPaliers([]);
+      setIsCaisseConfigured(false);
+      setConfigLoaded(true);
       showToast('error', 'Impossible de charger les règles d’emprunt.');
     });
     return () => unsubscribe();
@@ -68,7 +116,7 @@ export default function EmpruntsPage() {
 
   // 1. ÉCOUTER LES MEMBRES DEPUIS FIRESTORE
   useEffect(() => {
-    const unsubMembres = onSnapshot(collection(db, 'membres'), (snapshot) => {
+    const unsubMembres = onSnapshotCached(collection(db, 'membres'), (snapshot) => {
       const membresList: Membre[] = snapshot.docs.map((docSnap) => {
         const data = docSnap.data();
         return {
@@ -90,7 +138,7 @@ export default function EmpruntsPage() {
 
   // 2. ÉCOUTER LES EMPRUNTS DEPUIS FIRESTORE EN TEMPS RÉEL
   useEffect(() => {
-    const unsubEmprunts = onSnapshot(collection(db, 'emprunts'), (snapshot) => {
+    const unsubEmprunts = onSnapshotCached(collection(db, 'emprunts'), (snapshot) => {
       const empruntsList: Emprunt[] = snapshot.docs.map((docSnap) => {
         const data = docSnap.data();
         const montantTotalARembourser = Number(data.montantTotalARembourser) || 0;
@@ -135,9 +183,23 @@ export default function EmpruntsPage() {
     dateEcheance: string;
   }) => {
     try {
+      if (!isCaisseConfigured) {
+        throw new Error('Veuillez d’abord configurer la caisse dans Règles et Paramètres.');
+      }
+      if (paliers.length === 0) {
+        throw new Error('Configurez les paliers de pourcentage dans les paramètres avant tout nouvel emprunt.');
+      }
       const palier = trouverPalierPret(data.montantEmprunte, paliers);
       if (!palier || palier.taux !== data.tauxInteret) {
         throw new Error('Le montant ou le taux ne respecte pas les règles configurées.');
+      }
+      const { totalContributions, soldeActuel } = await fetchCaisseCashBalance();
+      if (data.montantEmprunte > soldeActuel) {
+        throw new Error(`Solde insuffisant : la caisse dispose de ${Math.max(0, soldeActuel).toLocaleString('fr-FR')} FC.`);
+      }
+      const reserveMinimum = (totalContributions * reserveMinimumPercent) / 100;
+      if (soldeActuel <= reserveMinimum || soldeActuel - data.montantEmprunte <= reserveMinimum) {
+        throw new Error(`Cet emprunt doit laisser au moins ${reserveMinimum.toLocaleString('fr-FR')} FC en réserve (${reserveMinimumPercent}% des contributions).`);
       }
       const dateMaximale = dateEcheanceSelonDelai(palier.delai);
       if (dateMaximale && data.dateEcheance > dateMaximale) {
@@ -183,6 +245,9 @@ export default function EmpruntsPage() {
   // 4. MODIFIER UN EMPRUNT DANS FIRESTORE
   const handleEditEmprunt = async (empruntModifie: Emprunt) => {
     try {
+      if (!isCaisseConfigured || paliers.length === 0) {
+        throw new Error('Configurez la caisse et les paliers de pourcentage avant de modifier un emprunt.');
+      }
       if (!selectedEmprunt || !estDansDelaiModification(selectedEmprunt, currentTime)) {
         setIsEditOpen(false);
         throw new Error("Le délai de modification de deux minutes est dépassé.");
@@ -198,6 +263,17 @@ export default function EmpruntsPage() {
       const montantRestant = Math.max(0, empruntModifie.montantTotalARembourser - (selectedEmprunt.montantPaye || 0));
       if (empruntModifie.montantTotalARembourser < (selectedEmprunt.montantPaye || 0)) {
         throw new Error('Le nouveau total ne peut pas être inférieur au montant déjà payé.');
+      }
+      const augmentationEmprunt = empruntModifie.montantEmprunte - selectedEmprunt.montantEmprunte;
+      if (augmentationEmprunt > 0) {
+        const { totalContributions, soldeActuel } = await fetchCaisseCashBalance();
+        if (augmentationEmprunt > soldeActuel) {
+          throw new Error(`Solde insuffisant : la caisse dispose de ${Math.max(0, soldeActuel).toLocaleString('fr-FR')} FC.`);
+        }
+        const reserveMinimum = (totalContributions * reserveMinimumPercent) / 100;
+        if (soldeActuel - augmentationEmprunt <= reserveMinimum) {
+          throw new Error(`Cette modification doit laisser au moins ${reserveMinimum.toLocaleString('fr-FR')} FC en réserve.`);
+        }
       }
       const empruntRef = doc(db, 'emprunts', empruntModifie.id);
       await updateDoc(empruntRef, {
@@ -245,7 +321,42 @@ export default function EmpruntsPage() {
     }
   };
 
+  const openPaymentHistory = async (emprunt: Emprunt) => {
+    setHistoryEmprunt(emprunt);
+    setPaiementsEmprunt([]);
+    setHistoryError('');
+    setIsHistoryLoading(true);
+    try {
+      const paymentsQuery = query(
+        collection(db, 'paiements_emprunts'),
+        where('empruntId', '==', emprunt.id)
+      );
+      const snapshot = await getDocs(paymentsQuery);
+      setPaiementsEmprunt(snapshot.docs.map((paymentDoc) => {
+        const data = paymentDoc.data();
+        return {
+          id: paymentDoc.id,
+          empruntId: data.empruntId || emprunt.id,
+          membreId: data.membreId || emprunt.membreId,
+          nomMembre: data.nomMembre || emprunt.nomMembre,
+          montantVerse: Number(data.montantVerse) || 0,
+          modePaiement: data.modePaiement || 'Non précisé',
+          datePaiement: typeof data.datePaiement === 'string' ? data.datePaiement : '',
+        };
+      }).sort((a, b) => Date.parse(b.datePaiement) - Date.parse(a.datePaiement)));
+    } catch (error) {
+      console.error('Erreur lors du chargement de l’historique des remboursements :', error);
+      setHistoryError('Impossible de charger l’historique des paiements.');
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  };
+
   const openEditModal = (emprunt: Emprunt) => {
+    if (!canCreateLoans) {
+      showToast('error', 'Configurez la caisse et les paliers de pourcentage dans les paramètres.');
+      return;
+    }
     if (!estDansDelaiModification(emprunt, currentTime)) {
       showToast('error', 'Le délai de modification de deux minutes est dépassé.');
       return;
@@ -318,6 +429,20 @@ export default function EmpruntsPage() {
         );
       },
     },
+    {
+      header: 'Historique des paiements',
+      accessor: (item) => (
+        <button
+          type="button"
+          onClick={() => void openPaymentHistory(item)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          title={`Afficher les remboursements de ${item.nomMembre}`}
+        >
+          <History size={14} /> Historique
+        </button>
+      ),
+      exportValue: () => '',
+    },
     ...(emprunts.some((emprunt) => estDansDelaiModification(emprunt, currentTime)) ? [{
       header: 'Actions',
       accessor: (item) => {
@@ -347,7 +472,7 @@ export default function EmpruntsPage() {
   const totalEncours = emprunts
     .reduce((acc, curr) => acc + (curr.montantRestant ?? curr.montantTotalARembourser), 0);
 
-  const exportColumns: CsvColumn<Emprunt>[] = [
+  const exportColumns: PdfColumn<Emprunt>[] = [
     { header: 'Membre', value: (emprunt) => emprunt.nomMembre },
     { header: 'Montant emprunté (FC)', value: (emprunt) => emprunt.montantEmprunte },
     { header: 'Taux (%)', value: (emprunt) => emprunt.tauxInteret },
@@ -361,7 +486,7 @@ export default function EmpruntsPage() {
   ];
 
   return (
-    <div className="relative space-y-6">
+    <div className="relative w-full min-w-0 max-w-full space-y-6">
       {/* Toast de notification */}
       {toast && (
         <Toast
@@ -371,27 +496,57 @@ export default function EmpruntsPage() {
         />
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Gestion des Emprunts & Crédits</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+      {!canCreateLoans ? (
+        <div role="alert" className="flex min-w-0 flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 break-words">
+            {!configLoaded
+              ? 'Chargement des paramètres de la caisse…'
+              : !isCaisseConfigured
+                ? 'La caisse n’est pas configurée. Enregistrez ses paramètres avant tout nouvel emprunt.'
+                : 'Aucun palier de pourcentage n’est configuré. Ajoutez-en un dans les paramètres pour autoriser les emprunts.'}
+          </p>
+          {configLoaded && (
+            <Link
+              href="/dashboard/regles?tab=parametres"
+              className="inline-flex shrink-0 items-center justify-center rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold transition-colors hover:bg-amber-100 dark:border-amber-800 dark:hover:bg-amber-900/50"
+            >
+              Configurer la caisse
+            </Link>
+          )}
+        </div>
+      ) : null}
+
+      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="break-words text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">Gestion des Emprunts & Crédits</h2>
+          <p className="break-words text-sm text-slate-500 dark:text-slate-400">
             Suivez les prêts accordés aux membres de la Caisse Dev9 et les remboursements en temps réel.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
           <button
             onClick={() => setIsAddOpen(true)}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
+            disabled={!canCreateLoans}
+            title={!configLoaded
+              ? 'Chargement des paramètres.'
+              : !isCaisseConfigured
+                ? 'Configurez d’abord la caisse dans les paramètres.'
+                : paliers.length === 0
+                  ? 'Configurez les paliers de pourcentage dans les paramètres.'
+                  : undefined}
+            className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl bg-blue-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 sm:px-4"
           >
             <PlusCircle size={18} /> Emprunter
           </button>
-          <button
-            onClick={() => setIsPayOpen(true)}
-            disabled={emprunts.every((emprunt) => (emprunt.montantRestant ?? emprunt.montantTotalARembourser) <= 0)}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
-          >
-            <Banknote size={18} /> Payer
-          </button>
+          <span title={emprunts.every((emprunt) => (emprunt.montantRestant ?? emprunt.montantTotalARembourser) <= 0) ? 'Aucun emprunt ne reste à rembourser.' : undefined}>
+            <button
+              onClick={() => setIsPayOpen(true)}
+              disabled={emprunts.every((emprunt) => (emprunt.montantRestant ?? emprunt.montantTotalARembourser) <= 0)}
+              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
+            >
+              <Banknote size={18} /> Payer
+            </button>
+          </span>
         </div>
       </div>
 
@@ -400,27 +555,27 @@ export default function EmpruntsPage() {
       ) : (
         <>
       {/* Cartes KPI redessinées (plus compactes et épurées) */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Créances en cours</span>
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Créances en cours</span>
             <div className="shrink-0 rounded-lg bg-slate-100 p-2 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
               <HandCoins size={18} />
             </div>
           </div>
-          <p className="mt-2 text-lg sm:text-xl font-extrabold tabular-nums text-slate-900 dark:text-white truncate">
+          <p className="mt-2 break-words text-lg font-extrabold tabular-nums text-slate-900 dark:text-white sm:text-xl">
             {totalEncours.toLocaleString()} <span className="text-xs font-normal text-slate-500">FC</span>
           </p>
         </div>
 
         <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Emprunts Actifs</span>
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Emprunts Actifs</span>
             <div className="shrink-0 rounded-lg bg-slate-100 p-2 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
               <Clock size={18} />
             </div>
           </div>
-          <p className="mt-2 text-lg sm:text-xl font-extrabold tabular-nums text-slate-900 dark:text-white truncate">
+          <p className="mt-2 break-words text-lg font-extrabold tabular-nums text-slate-900 dark:text-white sm:text-xl">
             {emprunts.filter((e) => (e.montantRestant ?? e.montantTotalARembourser) > 0).length} <span className="text-xs font-normal text-slate-500">Prêt(s)</span>
           </p>
         </div>
@@ -433,7 +588,7 @@ export default function EmpruntsPage() {
           searchKey="nomMembre"
           searchPlaceholder="Rechercher par nom de membre..."
           exportFilename="rapport-emprunts"
-          onExport={(rows) => exportCsv('rapport-emprunts', exportColumns, rows)}
+          onExport={(rows) => exportPdf('rapport-emprunts', exportColumns, rows)}
         />
 
         </>
@@ -463,6 +618,47 @@ export default function EmpruntsPage() {
         isSubmitting={isPaying}
         onSubmit={handlePayEmprunt}
       />
+      <Modal
+        isOpen={Boolean(historyEmprunt)}
+        onClose={() => {
+          setHistoryEmprunt(null);
+          setHistoryError('');
+        }}
+        title="Historique des remboursements"
+        subtitle={historyEmprunt ? `Paiements effectués pour l’emprunt de ${historyEmprunt.nomMembre}.` : undefined}
+        maxWidth="2xl"
+      >
+        {isHistoryLoading ? (
+          <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
+            <LoaderCircle size={18} className="animate-spin" /> Chargement de l’historique…
+          </div>
+        ) : historyError ? (
+          <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{historyError}</p>
+        ) : paiementsEmprunt.length === 0 ? (
+          <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">Aucun remboursement n’a encore été enregistré pour cet emprunt.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+            <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Date du paiement</th>
+                  <th className="px-4 py-3 font-semibold">Montant versé</th>
+                  <th className="px-4 py-3 font-semibold">Mode de paiement</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {paiementsEmprunt.map((paiement) => (
+                  <tr key={paiement.id}>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300">{formatDatePaiement(paiement.datePaiement)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900 dark:text-white">{paiement.montantVerse.toLocaleString('fr-FR')} FC</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300">{paiement.modePaiement}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

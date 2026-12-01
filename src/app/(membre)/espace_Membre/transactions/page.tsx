@@ -17,6 +17,7 @@ import type { AllocationCotisation, Contribution } from "../../../../types";
 import PageSkeleton from "../../../../components/ui/PageSkeleton";
 import { collection, doc, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "../../../../lib/firebase";
+import { onSnapshotCached } from "@/src/lib/firestore-cache";
 import { Penalite, soldePenalite } from "../../../../lib/penalties";
 import {
   DATE_DEBUT_CAISSE_PAR_DEFAUT,
@@ -160,7 +161,7 @@ export default function TransactionsPage() {
       collection(db, "contributions"),
       where("membreId", "==", session.id)
     );
-    const unsubscribeContributions = onSnapshot(contributionsQuery, (snapshot) => {
+    const unsubscribeContributions = onSnapshotCached(contributionsQuery, (snapshot) => {
       const listContributions = snapshot.docs.map((contributionDoc) => {
         const data = contributionDoc.data();
         const nombreMois = Number(data.nombreMois ?? data.nombreMoisPayes ?? 0);
@@ -191,7 +192,7 @@ export default function TransactionsPage() {
       collection(db, "contributions_speciales"),
       where("membreId", "==", session.id)
     );
-    const unsubscribeSpecialContributions = onSnapshot(specialContributionsQuery, (snapshot) => {
+    const unsubscribeSpecialContributions = onSnapshotCached(specialContributionsQuery, (snapshot) => {
       setContributionsSpeciales(snapshot.docs.map((specialDoc) => {
         const data = specialDoc.data();
         const moisSpecial = typeof data.moisSpecial === "string" ? data.moisSpecial : "";
@@ -228,7 +229,7 @@ export default function TransactionsPage() {
       collection(db, "penalites"),
       where("membreId", "==", session.id)
     );
-    const unsubscribePenalites = onSnapshot(penalitesQuery, (snapshot) => {
+    const unsubscribePenalites = onSnapshotCached(penalitesQuery, (snapshot) => {
       setPenalites(snapshot.docs.map((penaliteDoc) => {
         const data = penaliteDoc.data();
         return {
@@ -256,7 +257,7 @@ export default function TransactionsPage() {
       collection(db, "paiements_emprunts"),
       where("membreId", "==", session.id)
     );
-    const unsubscribeEmpruntPayments = onSnapshot(empruntPaymentsQuery, (snapshot) => {
+    const unsubscribeEmpruntPayments = onSnapshotCached(empruntPaymentsQuery, (snapshot) => {
       setPaiementsEmprunts(snapshot.docs.map((paymentDoc) => {
         const data = paymentDoc.data();
         return {
@@ -421,7 +422,7 @@ export default function TransactionsPage() {
       header: "Solde",
       accessor: (item) => {
         const solde = soldePenalite(item);
-        return <span className={`font-semibold ${solde > 0 }`}>{solde.toLocaleString("fr-FR")} FC</span>;
+        return <span className={`font-semibold ${solde > 0 ? "text-rose-700 dark:text-rose-300" : "text-emerald-700 dark:text-emerald-300"}`}>{solde.toLocaleString("fr-FR")} FC</span>;
       },
     },
     {
@@ -512,7 +513,31 @@ export default function TransactionsPage() {
       </div>
       
       {/* 📊 CARTES KPI SYNCHRONISÉES */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Total des pénalités</p>
+            <p className="mt-1 break-words text-2xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+              {totalPenalitesDues.toLocaleString("fr-FR")} <span className="text-sm font-normal text-slate-500">FC</span>
+            </p>
+          </div>
+          <div className="min-w-0 sm:max-w-[70%]">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Mois concernés</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {Array.from(new Set(penalites.map((penalite) => penalite.moisDeclenchementKey)))
+                .sort((a, b) => b.localeCompare(a))
+                .map((month) => (
+                  <span key={month} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    {moisFrancais(month)}
+                  </span>
+                ))}
+              {penalites.length === 0 && <span className="text-sm text-slate-500">Aucune période concernée.</span>}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
         {/* Mois payés */}
         <div className="group relative min-w-0 md:grid-cols-2 xl:grid-cols-2 grid-cols-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
           <div className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-slate-100/50 blur-2xl dark:bg-slate-800/50" />
@@ -696,6 +721,7 @@ export default function TransactionsPage() {
         isOpen={monthModal !== null}
         onClose={() => setMonthModal(null)}
         title={monthModal === "paid" ? "Mois payés" : monthModal === "unpaid" ? "Mois impayés" : "Mois en avance"}
+        subtitle="Consultez les périodes correspondant à cette situation."
         maxWidth="sm"
       >
         <div className="space-y-2">
@@ -716,6 +742,7 @@ export default function TransactionsPage() {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title={`Détails - ${selectedContribution?.moisCouvertsText || "Contribution"}`}
+        subtitle="Récapitulatif des montants exigibles, versés et restant à payer."
         maxWidth="lg"
         isFullScreen={isFull}
         setIsFullScreen={setIsFull}
