@@ -4,6 +4,7 @@ import React from 'react';
 import { Tag, Calendar, UserCheck, Receipt } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { Depense } from '@/src/types';
+import { formatDateJJMMAAAA } from '@/src/lib/date-format';
 
 interface ViewDepenseModalProps {
   isOpen: boolean;
@@ -19,7 +20,13 @@ export default function ViewDepenseModal({
   if (!depense) return null;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Détails de la Dépense" maxWidth="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Détails de la dépense"
+      subtitle="Consultez le motif, le montant et les informations d’approbation."
+      maxWidth="md"
+    >
       <div className="space-y-4">
         {/* En-tête avec Motif et Montant */}
         <div className="p-4 bg-rose-50 rounded-xl border border-rose-100 flex items-center justify-between">
@@ -48,7 +55,7 @@ export default function ViewDepenseModal({
 
           <div className="flex items-center gap-3 text-sm text-slate-600">
             <Calendar size={18} className="text-slate-400" />
-            <span>Date d'enregistrement : <strong className="text-slate-800">{depense.dateDepense}</strong></span>
+            <span>Date d'enregistrement : <strong className="text-slate-800">{formatDateJJMMAAAA(depense.dateDepense)}</strong></span>
           </div>
 
           <div className="flex items-center gap-3 text-sm text-slate-600">

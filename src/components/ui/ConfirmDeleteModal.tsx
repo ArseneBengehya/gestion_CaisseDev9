@@ -54,6 +54,9 @@ export default function ConfirmDeleteModal({
           </h3>
         </div>
 
+        <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+          Confirmez la suppression définitive de cet élément.
+        </p>
         <p className="text-sm text-slate-600 dark:text-slate-300">
           Voulez-vous vraiment supprimer{' '}
           <span className="font-bold text-slate-900 dark:text-white">
@@ -82,14 +85,16 @@ export default function ConfirmDeleteModal({
           >
             Annuler
           </button>
-          <button
-            type="button"
-            disabled={!isChecked || isDeleting}
-            onClick={handleConfirm}
-            className="px-4 py-2 text-sm font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isDeleting ? 'Suppression...' : 'Supprimer'}
-          </button>
+          <span title={!isChecked ? 'Cochez la case de confirmation avant de supprimer.' : undefined}>
+            <button
+              type="button"
+              disabled={!isChecked || isDeleting}
+              onClick={handleConfirm}
+              className="px-4 py-2 text-sm font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isDeleting ? 'Suppression...' : 'Supprimer'}
+            </button>
+          </span>
         </div>
       </div>
     </div>

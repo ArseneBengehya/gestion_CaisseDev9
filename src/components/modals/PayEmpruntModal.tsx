@@ -66,7 +66,13 @@ export default function PayEmpruntModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={() => !isSubmitting && onClose()} title="Enregistrer un remboursement" maxWidth="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={() => !isSubmitting && onClose()}
+      title="Enregistrer un remboursement"
+      subtitle="Renseignez le montant à verser pour mettre à jour le solde de l’emprunt."
+      maxWidth="md"
+    >
       <form onSubmit={handleSubmit} className="space-y-5">
         {membresAvecEmprunt.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center dark:border-slate-700">
@@ -174,9 +180,27 @@ export default function PayEmpruntModal({
 
             <div className="flex justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
               <button type="button" onClick={onClose} disabled={isSubmitting} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800">Annuler</button>
-              <button type="submit" disabled={!empruntSelectionne || !montantValide || depasseSolde || isSubmitting} className="inline-flex items-center gap-2 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-600 dark:bg-slate-200 dark:text-slate-900 dark:hover:bg-white">
-                {isSubmitting ? 'Enregistrement...' : 'Enregistrer le paiement'}
-              </button>
+              <span
+                title={
+                  isSubmitting
+                    ? 'Enregistrement en cours.'
+                    : !empruntSelectionne
+                      ? 'Sélectionnez un emprunt à rembourser.'
+                      : depasseSolde
+                        ? 'Le montant dépasse le solde restant.'
+                        : !montantValide
+                          ? 'Saisissez un montant entier supérieur à zéro.'
+                          : undefined
+                }
+              >
+                <button
+                  type="submit"
+                  disabled={!empruntSelectionne || !montantValide || depasseSolde || isSubmitting}
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-200 dark:text-slate-900 dark:hover:bg-white"
+                >
+                  {isSubmitting ? 'Enregistrement...' : 'Enregistrer le paiement'}
+                </button>
+              </span>
             </div>
           </>
         )}

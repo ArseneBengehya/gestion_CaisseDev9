@@ -17,11 +17,13 @@ import {
 } from "lucide-react";
 
 // Importations Firebase et Firestore
-import { db } from "@/lib/firebase";
+import { db, getFirebaseAuth } from "@/lib/firebase";
+import { signOut } from "firebase/auth";
 import { collection, query, where, onSnapshot, doc, updateDoc } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import PageSkeleton from "@/components/ui/PageSkeleton";
+import ConfirmSpaceSwitchModal from "@/src/components/modals/ConfirmSpaceSwitchModal";
 import { formaterDateNotification } from "@/src/lib/expense-notifications";
 
 export default function MembreLayout({
@@ -43,6 +45,7 @@ export default function MembreLayout({
     read?: boolean;
   }>>([]);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [isSpaceSwitchOpen, setIsSpaceSwitchOpen] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [userName, setUserName] = useState("Espace Membre");
@@ -96,9 +99,16 @@ export default function MembreLayout({
           return;
         }
         const role = membre.role || user.role || "MEMBRE";
+        const roleChanged = typeof user.role === "string" && user.role !== role;
+        localStorage.setItem("caisse_user", JSON.stringify({ ...user, role }));
         setIsAdmin(role === "ADMIN");
         setUserName(membre.nomComplet || `${membre.prenom || ""} ${membre.nom || ""}`.trim() || "Espace Membre");
         setUserPhoto(membre.photoUrl || membre.avatarUrl || user.photoUrl || "");
+        if (roleChanged) {
+          setIsAuthorized(false);
+          router.replace(role === "ADMIN" ? "/dashboard" : "/espace_Membre");
+          return;
+        }
         setIsAuthorized(true);
       },
       (error) => {
@@ -133,6 +143,11 @@ export default function MembreLayout({
   }, [router]);
 
   const handleLogout = async () => {
+    try {
+      await signOut(getFirebaseAuth());
+    } catch (error) {
+      console.error("Erreur lors de la fermeture de la session Firebase :", error);
+    }
     localStorage.removeItem("caisse_user");
     router.push("/login");
   };
@@ -193,7 +208,7 @@ export default function MembreLayout({
       )}
 
       {/* 📱 / 💻 SIDEBAR LATÉRALE */}
-      <aside
+      <aside data-print-hide
         className={`w-64 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 flex flex-col justify-between p-6 fixed top-0 bottom-0 left-0 z-50 transition-transform duration-300 ease-in-out ${
           isSidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
@@ -266,7 +281,7 @@ export default function MembreLayout({
       {/* CONTENU PRINCIPAL DE LA PAGE */}
       <div className="flex-1 lg:ml-64 flex flex-col min-h-screen w-full transition-all duration-300">
         {/* Top Header avec Bouton Burger et Icône de Notification */}
-        <header className="h-16 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30 px-4 sm:px-8 flex items-center justify-between">
+        <header data-print-hide className="h-16 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30 px-4 sm:px-8 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -287,13 +302,14 @@ export default function MembreLayout({
           {/* Section Droite : Notification & Profil utilisateur */}
           <div className="flex items-center gap-4">
             {isAdmin && (
-              <Link
-                href="/dashboard"
+              <button
+                type="button"
+                onClick={() => setIsSpaceSwitchOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <ShieldCheck size={15} />
                 <span className="hidden sm:inline">Vue Admin</span>
-              </Link>
+              </button>
             )}
             {/* 🔔 Bouton de Notification dans la Navbar */}
             <button
@@ -406,6 +422,12 @@ export default function MembreLayout({
           </div>
         </section>
       )}
+      <ConfirmSpaceSwitchModal
+        isOpen={isSpaceSwitchOpen}
+        destination="admin"
+        onClose={() => setIsSpaceSwitchOpen(false)}
+        onConfirm={() => router.push('/dashboard')}
+      />
     </div>
   );
 }

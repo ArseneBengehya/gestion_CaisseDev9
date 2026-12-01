@@ -7,13 +7,12 @@ import AddPalierModal from '@/src/components/modals/AddPalierModal';
 import ViewPaliersModal from '@/src/components/modals/ViewPaliersModal';
 import Modal from '@/src/components/ui/Modal';
 import Toast from '@/src/components/ui/Toast';
-import ExportCsvButton from '@/src/components/ui/ExportCsvButton';
+import ExportPdfButton from '@/src/components/ui/ExportPdfButton';
 import PageSkeleton from '@/src/components/ui/PageSkeleton';
 
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '@/src/lib/firebase';
-import { synchroniserMontantPenalites } from '@/src/lib/penalties';
-import type { CsvColumn } from '@/src/lib/export-csv';
+import type { PdfColumn } from '@/src/lib/export-pdf';
 
 interface PalierPret {
   id: string | number;
@@ -44,7 +43,8 @@ interface ConfigDraft {
   dateDebutCaisse: string;
   penaliteRetardActive: boolean;
   moisRetardAvantPenalite: number;
-  montantPenalite: number;
+  tauxPenalite: number;
+  reserveMinimumPercent: number;
   caisseLogo: string;
 }
 
@@ -118,7 +118,8 @@ export default function ReglesEtParametresPage() {
   const [dateDebutCaisse, setDateDebutCaisse] = useState('2025-01-01');
   const [penaliteRetardActive, setPenaliteRetardActive] = useState(true);
   const [moisRetardAvantPenalite, setMoisRetardAvantPenalite] = useState(2);
-  const [montantPenalite, setMontantPenalite] = useState(1000);
+  const [tauxPenalite, setTauxPenalite] = useState(10);
+  const [reserveMinimumPercent, setReserveMinimumPercent] = useState(30);
   const [caisseLogo, setCaisseLogo] = useState<string>('');
   const [logoError, setLogoError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -141,7 +142,8 @@ export default function ReglesEtParametresPage() {
     dateDebutCaisse: '2025-01-01',
     penaliteRetardActive: true,
     moisRetardAvantPenalite: 2,
-    montantPenalite: 1000,
+    tauxPenalite: 10,
+    reserveMinimumPercent: 30,
     caisseLogo: '',
   });
   const [isLoading, setIsLoading] = useState(true);
@@ -154,13 +156,26 @@ export default function ReglesEtParametresPage() {
   };
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'parametres') {
+      setActiveTab('parametres');
+    }
+  }, []);
+
+  useEffect(() => {
     const unsub = onSnapshot(doc(db, 'settings', 'caisse_config'), (docSnap) => {
       if (docSnap.exists()) {
         const data = docSnap.data();
         const cotisationStandard = Number(data.cotisationMensuelle ?? 5000);
         const cotisationSpeciale = Number(data.cotisationMoisSpecial ?? 10000);
         const seuilPenalite = Number(data.moisRetardAvantPenalite ?? 2);
-        const montantPenaliteConfig = Number(data.montantPenalite ?? 1000);
+        const montantPenaliteLegacy = Number(data.montantPenalite ?? 1000);
+        const tauxPenaliteConfig = Number(
+          data.tauxPenalite ??
+          (cotisationStandard > 0 && seuilPenalite > 0
+            ? (montantPenaliteLegacy / (cotisationStandard * seuilPenalite)) * 100
+            : 10)
+        );
+        const reserveMinimumConfig = Number(data.reserveMinimumPercent ?? 30);
         setCotisationMensuelle(Number.isFinite(cotisationStandard) ? cotisationStandard : 5000);
         setCotisationMoisSpecial(Number.isFinite(cotisationSpeciale) ? cotisationSpeciale : 10000);
         setMoisSpecial(normaliserMoisConfig(data.moisSpecial));
@@ -172,7 +187,16 @@ export default function ReglesEtParametresPage() {
         setMoisRetardAvantPenalite(
           Number.isFinite(seuilPenalite) && seuilPenalite >= 1 ? Math.floor(seuilPenalite) : 2
         );
-        setMontantPenalite(Number.isFinite(montantPenaliteConfig) ? montantPenaliteConfig : 1000);
+        setTauxPenalite(
+          Number.isFinite(tauxPenaliteConfig) && tauxPenaliteConfig >= 0 && tauxPenaliteConfig <= 100
+            ? tauxPenaliteConfig
+            : 10
+        );
+        setReserveMinimumPercent(
+          Number.isFinite(reserveMinimumConfig) && reserveMinimumConfig >= 0 && reserveMinimumConfig <= 100
+            ? reserveMinimumConfig
+            : 30
+        );
         
         if (Array.isArray(data.paliersPrets)) {
           setPaliersPrets(data.paliersPrets);
@@ -209,14 +233,15 @@ export default function ReglesEtParametresPage() {
         { rubrique: 'Cotisations', nom: 'Mois spécial', valeur: moisSpecialActif ? 'Activé' : 'Désactivé' },
         { rubrique: 'Pénalités', nom: 'État', valeur: penaliteRetardActive ? 'Activées' : 'Désactivées' },
         { rubrique: 'Pénalités', nom: 'Seuil de retard', valeur: `${moisRetardAvantPenalite} mois impayés` },
-        { rubrique: 'Pénalités', nom: 'Montant', valeur: `${montantPenalite.toLocaleString('fr-FR')} FC` },
+        { rubrique: 'Pénalités', nom: 'Taux', valeur: `${tauxPenalite}% du montant dû` },
+        { rubrique: 'Caisse', nom: 'Réserve minimale', valeur: `${reserveMinimumPercent}% des contributions` },
         ...paliersPrets.map((palier, index) => ({
           rubrique: 'Règles d’emprunt',
           nom: `Palier ${index + 1}`,
           valeur: `${palier.min.toLocaleString('fr-FR')}–${typeof palier.max === 'number' ? palier.max.toLocaleString('fr-FR') : palier.max} FC · ${palier.taux}% · ${palier.delai}`,
         })),
       ];
-  const exportColumns: CsvColumn<RuleExportRow>[] = [
+  const exportColumns: PdfColumn<RuleExportRow>[] = [
     { header: 'Rubrique', value: (row) => row.rubrique },
     { header: activeTab === 'regles' ? 'Nom' : 'Paramètre', value: (row) => row.nom },
     { header: 'Valeur', value: (row) => row.valeur },
@@ -232,7 +257,8 @@ export default function ReglesEtParametresPage() {
       dateDebutCaisse,
       penaliteRetardActive,
       moisRetardAvantPenalite,
-      montantPenalite,
+      tauxPenalite,
+      reserveMinimumPercent,
       caisseLogo,
     });
     setLogoError('');
@@ -295,7 +321,8 @@ export default function ReglesEtParametresPage() {
           dateDebutCaisse,
           penaliteRetardActive,
           moisRetardAvantPenalite,
-          montantPenalite,
+          tauxPenalite,
+          reserveMinimumPercent,
           caisseLogo: caisseLogo || '',
           paliersPrets: updatedPaliers,
           reglesGroupe: regles,
@@ -324,7 +351,8 @@ export default function ReglesEtParametresPage() {
           dateDebutCaisse,
           penaliteRetardActive,
           moisRetardAvantPenalite,
-          montantPenalite,
+          tauxPenalite,
+          reserveMinimumPercent,
           caisseLogo: caisseLogo || '',
           paliersPrets: updatedPaliers,
           reglesGroupe: regles,
@@ -351,9 +379,12 @@ export default function ReglesEtParametresPage() {
       !Number.isFinite(draftConfig.cotisationMensuelle) || draftConfig.cotisationMensuelle < 0 ||
       !Number.isFinite(draftConfig.cotisationMoisSpecial) || draftConfig.cotisationMoisSpecial < 0 ||
       !Number.isInteger(draftConfig.moisRetardAvantPenalite) || draftConfig.moisRetardAvantPenalite < 1 ||
-      !Number.isFinite(draftConfig.montantPenalite) || draftConfig.montantPenalite < 0
+      !Number.isFinite(draftConfig.tauxPenalite) || draftConfig.tauxPenalite < 0 || draftConfig.tauxPenalite > 100 ||
+      !Number.isFinite(draftConfig.reserveMinimumPercent) ||
+      draftConfig.reserveMinimumPercent < 0 ||
+      draftConfig.reserveMinimumPercent > 100
     ) {
-      showToast('error', 'Vérifiez la date, les montants et le seuil de pénalité.');
+      showToast('error', 'Vérifiez la date, les montants, le taux de pénalité et la réserve minimale.');
       return;
     }
 
@@ -375,19 +406,11 @@ export default function ReglesEtParametresPage() {
       setDateDebutCaisse(configASauvegarder.dateDebutCaisse);
       setPenaliteRetardActive(configASauvegarder.penaliteRetardActive);
       setMoisRetardAvantPenalite(configASauvegarder.moisRetardAvantPenalite);
-      setMontantPenalite(configASauvegarder.montantPenalite);
+      setTauxPenalite(configASauvegarder.tauxPenalite);
+      setReserveMinimumPercent(configASauvegarder.reserveMinimumPercent);
       setCaisseLogo(configASauvegarder.caisseLogo);
       setIsSettingsModalOpen(false);
       showToast('success', 'Paramètres sauvegardés avec succès !');
-
-      if (draftConfig.penaliteRetardActive) {
-        try {
-          await synchroniserMontantPenalites(draftConfig.montantPenalite);
-        } catch (syncError) {
-          console.error('Erreur de mise à jour des pénalités existantes :', syncError);
-          showToast('error', 'Paramètres sauvegardés, mais les pénalités encore dues n’ont pas pu être mises à jour.');
-        }
-      }
     } catch (error) {
       console.error('Erreur sauvegarde :', error);
       showToast('error', 'Erreur lors de la sauvegarde.');
@@ -407,7 +430,8 @@ export default function ReglesEtParametresPage() {
           dateDebutCaisse,
           penaliteRetardActive,
           moisRetardAvantPenalite,
-          montantPenalite,
+          tauxPenalite,
+          reserveMinimumPercent,
           caisseLogo: caisseLogo || '',
           paliersPrets,
           reglesGroupe: updated,
@@ -477,7 +501,7 @@ export default function ReglesEtParametresPage() {
             >
               <Plus size={16} /> Ajouter une règle
             </button>
-            <ExportCsvButton
+            <ExportPdfButton
               filename={activeTab === 'regles' ? 'regles-du-groupe' : 'parametres-de-la-caisse'}
               columns={exportColumns}
               rows={exportRows}
@@ -590,14 +614,25 @@ export default function ReglesEtParametresPage() {
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40 md:col-span-2">
                   <p className="text-sm font-semibold text-slate-900 dark:text-white">
                     {penaliteRetardActive
-                      ? `${montantPenalite.toLocaleString('fr-FR')} FC tous les ${moisRetardAvantPenalite} mois impayés`
+                      ? `${tauxPenalite}% du montant exigible tous les ${moisRetardAvantPenalite} mois impayés`
                       : 'Pénalités désactivées'}
                   </p>
                   {penaliteRetardActive && (
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Une pénalité est créée à chaque tranche complète de {moisRetardAvantPenalite} mois impayés.
+                      Le taux est appliqué aux cotisations qui auraient dû être versées à chaque tranche complète de {moisRetardAvantPenalite} mois impayés.
                     </p>
                   )}
+                </div>
+              </section>
+
+              <section className="grid grid-cols-1 gap-3 px-6 py-5 md:grid-cols-3 md:gap-8">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Réserve minimale</h4>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Montant à conserver pour les emprunts, calculé sur le total des contributions.</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/40 md:col-span-2">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">{reserveMinimumPercent}% des contributions</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Les dépenses peuvent utiliser la réserve, mais le solde ne peut pas devenir négatif.</p>
                 </div>
               </section>
 
@@ -660,6 +695,7 @@ export default function ReglesEtParametresPage() {
         isOpen={isSettingsModalOpen}
         onClose={() => !isSavingSettings && setIsSettingsModalOpen(false)}
         title="Modifier les paramètres de la caisse"
+        subtitle="Configurez les cotisations, la réserve, les pénalités et les paliers d’emprunt."
         maxWidth="2xl"
       >
         <form onSubmit={handleSaveParameters} className="space-y-5">
@@ -744,7 +780,7 @@ export default function ReglesEtParametresPage() {
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h4 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white"><ShieldAlert size={16} /> Pénalités de retard</h4>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Une pénalité est appliquée à chaque seuil de mois impayés atteint.</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Une pénalité est appliquée à chaque seuil de mois impayés atteint. Les pénalités déjà enregistrées restent inchangées.</p>
               </div>
               <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
                 <input type="checkbox" checked={draftConfig.penaliteRetardActive} onChange={(event) => updateDraft('penaliteRetardActive', event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400 dark:border-slate-600" />
@@ -757,15 +793,22 @@ export default function ReglesEtParametresPage() {
                 <input type="number" min="1" step="1" required value={draftConfig.moisRetardAvantPenalite} onChange={(event) => updateDraft('moisRetardAvantPenalite', Number(event.target.value))} disabled={!draftConfig.penaliteRetardActive} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:ring-slate-700" />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">Montant de chaque pénalité (FC)</label>
-                <input type="number" min="0" required value={draftConfig.montantPenalite} onChange={(event) => updateDraft('montantPenalite', Number(event.target.value))} disabled={!draftConfig.penaliteRetardActive} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:ring-slate-700" />
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">Pourcentage du montant exigible (%)</label>
+                <input type="number" min="0" max="100" step="0.1" required value={draftConfig.tauxPenalite} onChange={(event) => updateDraft('tauxPenalite', Number(event.target.value))} disabled={!draftConfig.penaliteRetardActive} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:ring-slate-700" />
               </div>
               <div className="flex items-center rounded-xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800/60 sm:col-span-2">
                 <p className="text-slate-600 dark:text-slate-300">
-                  Une pénalité de <strong className="text-slate-900 dark:text-white">{(draftConfig.penaliteRetardActive ? draftConfig.montantPenalite : 0).toLocaleString('fr-FR')} FC</strong> sera créée à {draftConfig.moisRetardAvantPenalite} mois impayés, puis à chaque tranche complète de {draftConfig.moisRetardAvantPenalite} mois.
+                  Une pénalité de <strong className="text-slate-900 dark:text-white">{draftConfig.penaliteRetardActive ? draftConfig.tauxPenalite : 0}% du montant dû</strong> sera créée à {draftConfig.moisRetardAvantPenalite} mois impayés, puis à chaque tranche complète de {draftConfig.moisRetardAvantPenalite} mois.
                 </p>
               </div>
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 p-4 dark:border-slate-700 sm:p-5">
+            <h4 className="mb-1 text-sm font-bold text-slate-900 dark:text-white">Réserve minimale de la caisse</h4>
+            <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">Les emprunts sont bloqués si le solde actuel ou après l’emprunt atteint cette réserve. Les dépenses peuvent utiliser la réserve sans rendre le solde négatif.</p>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">Pourcentage des contributions à conserver (%)</label>
+            <input type="number" min="0" max="100" step="0.1" required value={draftConfig.reserveMinimumPercent} onChange={(event) => updateDraft('reserveMinimumPercent', Number(event.target.value))} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:ring-slate-700 sm:max-w-xs" />
           </section>
 
           <div className="flex justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">

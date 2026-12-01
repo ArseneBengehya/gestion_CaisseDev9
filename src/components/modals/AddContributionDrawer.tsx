@@ -169,6 +169,9 @@ export default function AddContributionDrawer({
       isOpen={isOpen}
       onClose={handleClose}
       title={typeContribution === 'mois-special' ? 'Enregistrer un Mois spécial' : 'Enregistrer une Contribution'}
+      subtitle={typeContribution === 'mois-special'
+        ? 'Sélectionnez le membre et l’année du mois spécial, puis saisissez le versement.'
+        : 'Choisissez un membre et un montant à affecter à ses cotisations.'}
     >
       <form onSubmit={handleSubmit} className="space-y-5 p-1">
         <div>

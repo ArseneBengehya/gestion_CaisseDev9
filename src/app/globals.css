@@ -89,3 +89,38 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  [data-print-hide],
+  aside,
+  button,
+  input,
+  select,
+  [role="dialog"] {
+    display: none !important;
+  }
+
+  main,
+  .overflow-x-auto,
+  .overflow-y-auto {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  table {
+    width: 100% !important;
+    min-width: 0 !important;
+    color: #000 !important;
+  }
+
+  tr {
+    break-inside: avoid;
+  }
+}

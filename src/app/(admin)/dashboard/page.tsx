@@ -4,12 +4,13 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle, ArrowRight, ArrowUpRight, CalendarDays, ShieldAlert, TrendingUp, Wallet } from 'lucide-react';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/src/lib/firebase';
+import { onSnapshotCached } from '@/src/lib/firestore-cache';
 import { ContributionMonthRecord, DATE_DEBUT_CAISSE_PAR_DEFAUT } from '@/src/lib/contribution-months';
 import { estMoisSpecialApplicable, genererEtatsMoisCotisation, normaliserMoisSpecial } from '@/src/lib/contribution-payments';
 import DebtCalendar, { MonthlyDebtMember } from '@/src/components/ui/DebtCalendar';
-import ExportCsvButton from '@/src/components/ui/ExportCsvButton';
+import ExportPdfButton from '@/src/components/ui/ExportPdfButton';
 import PageSkeleton from '@/src/components/ui/PageSkeleton';
-import type { CsvColumn } from '@/src/lib/export-csv';
+import type { PdfColumn } from '@/src/lib/export-pdf';
 import Link from 'next/link';
 
 interface DashboardMember {
@@ -216,7 +217,7 @@ export default function AdminDashboardPage() {
       setDettesParMois(dettes);
     };
 
-    const unsubMembres = onSnapshot(collection(db, 'membres'), (snapshot) => {
+    const unsubMembres = onSnapshotCached(collection(db, 'membres'), (snapshot) => {
       membres = snapshot.docs.map((document) => {
         const data = document.data();
         return {
@@ -231,7 +232,7 @@ export default function AdminDashboardPage() {
       markSourceLoaded();
     });
 
-    const unsubContributions = onSnapshot(collection(db, 'contributions'), (snapshot) => {
+    const unsubContributions = onSnapshotCached(collection(db, 'contributions'), (snapshot) => {
       contributionsRegulieres = snapshot.docs.map((document) => {
         const data = document.data();
         const moisCouverts = Array.isArray(data.moisSelectionnes)
@@ -255,7 +256,7 @@ export default function AdminDashboardPage() {
       markSourceLoaded();
     });
 
-    const unsubContributionsSpeciales = onSnapshot(collection(db, 'contributions_speciales'), (snapshot) => {
+    const unsubContributionsSpeciales = onSnapshotCached(collection(db, 'contributions_speciales'), (snapshot) => {
       const specialContributions = snapshot.docs.map((document) => {
         const data = document.data();
         const month = typeof data.moisSpecial === 'string' ? data.moisSpecial : '';
@@ -275,13 +276,13 @@ export default function AdminDashboardPage() {
       markSourceLoaded();
     });
 
-    const unsubDepenses = onSnapshot(collection(db, 'depenses'), (snapshot) => {
+    const unsubDepenses = onSnapshotCached(collection(db, 'depenses'), (snapshot) => {
       depenses = snapshot.docs.map((document) => ({ montant: Number(document.data().montant) || 0 }));
       refreshDashboard();
       markSourceLoaded();
     });
 
-    const unsubEmprunts = onSnapshot(collection(db, 'emprunts'), (snapshot) => {
+    const unsubEmprunts = onSnapshotCached(collection(db, 'emprunts'), (snapshot) => {
       emprunts = snapshot.docs.map((document) => {
         const data = document.data();
         const montantTotalARembourser = Number(data.montantTotalARembourser) || 0;
@@ -300,19 +301,19 @@ export default function AdminDashboardPage() {
       markSourceLoaded();
     });
 
-    const unsubPaiementsEmprunts = onSnapshot(collection(db, 'paiements_emprunts'), (snapshot) => {
+    const unsubPaiementsEmprunts = onSnapshotCached(collection(db, 'paiements_emprunts'), (snapshot) => {
       paiementsEmprunts = snapshot.docs.map((document) => ({ montantVerse: Number(document.data().montantVerse) || 0 }));
       refreshDashboard();
       markSourceLoaded();
     });
 
-    const unsubPaiementsPenalites = onSnapshot(collection(db, 'paiements_penalites'), (snapshot) => {
+    const unsubPaiementsPenalites = onSnapshotCached(collection(db, 'paiements_penalites'), (snapshot) => {
       paiementsPenalites = snapshot.docs.map((document) => ({ montantVerse: Number(document.data().montantVerse) || 0 }));
       refreshDashboard();
       markSourceLoaded();
     });
 
-    const unsubPenalites = onSnapshot(collection(db, 'penalites'), (snapshot) => {
+    const unsubPenalites = onSnapshotCached(collection(db, 'penalites'), (snapshot) => {
       penalites = snapshot.docs.map((document) => {
         const data = document.data();
         return {
@@ -370,7 +371,7 @@ export default function AdminDashboardPage() {
     }))
   );
   const exportRows = [...summaryRows, ...debtRows];
-  const exportColumns: CsvColumn<DashboardExportRow>[] = [
+  const exportColumns: PdfColumn<DashboardExportRow>[] = [
     { header: 'Type', value: (row) => row.type },
     { header: 'Mois', value: (row) => row.month },
     { header: 'Membre', value: (row) => row.member },
@@ -387,7 +388,7 @@ export default function AdminDashboardPage() {
             Vue synthétique de la caisse et suivi mensuel des dettes.
           </p>
         </div>
-        <ExportCsvButton
+        <ExportPdfButton
           filename="tableau-de-bord-caisse"
           columns={exportColumns}
           rows={exportRows}

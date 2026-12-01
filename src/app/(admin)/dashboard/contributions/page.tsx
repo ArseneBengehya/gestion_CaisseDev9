@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import Link from 'next/link';
 import { PlusCircle, HandCoins } from 'lucide-react';
 import type { Membre, StatutMembreContribution } from '@/src/types';
 import type { Column } from '@/src/components/ui/DataTable';
@@ -33,14 +34,16 @@ import {
   doc,
 } from 'firebase/firestore';
 import { db } from '@/src/lib/firebase';
+import { onSnapshotCached } from '@/src/lib/firestore-cache';
 import { addNotification } from '@/src/services/dbService';
-import { exportCsv, type CsvColumn } from '@/src/lib/export-csv';
+import { exportPdf, type PdfColumn } from '@/src/lib/export-pdf';
 import type { AllocationCotisation } from '@/src/types';
 import {
   genererEtatsMoisCotisation,
   normaliserMoisSpecial,
   statutMoisCotisation,
 } from '@/src/lib/contribution-payments';
+import { isCaisseConfigComplete } from '@/src/lib/caisse-config';
 
 interface ContributionDoc extends ContributionMonthRecord {
   id: string;
@@ -131,6 +134,7 @@ export default function ContributionsPage() {
     moisSpecialActifDepuis: '',
   });
   const [configLoaded, setConfigLoaded] = useState(false);
+  const [isCaisseConfigured, setIsCaisseConfigured] = useState(false);
   const dernierMontantPenaliteSynchro = useRef<number | null>(null);
 
   const [isLoading, setIsLoading] = useState(true);
@@ -161,6 +165,7 @@ export default function ContributionsPage() {
     const unsubConfig = onSnapshot(doc(db, 'settings', 'caisse_config'), (docSnap) => {
       if (docSnap.exists()) {
         const data = docSnap.data();
+        setIsCaisseConfigured(isCaisseConfigComplete(data));
         const cotisationMensuelle = Number(data.cotisationMensuelle ?? 5000);
         const cotisationMoisSpecial = Number(data.cotisationMoisSpecial ?? 10000);
         setCaisseConfig({
@@ -173,10 +178,14 @@ export default function ContributionsPage() {
             ? data.moisSpecialActifDepuis
             : '',
         });
+      } else {
+        setIsCaisseConfigured(false);
       }
       setConfigLoaded(true);
     }, (error) => {
       console.error('Erreur de chargement des paramètres de cotisation :', error);
+      setIsCaisseConfigured(false);
+      setConfigLoaded(true);
       showToast('error', 'Impossible de charger les paramètres de la caisse.');
     });
 
@@ -185,7 +194,7 @@ export default function ContributionsPage() {
 
   // 2. ÉCOUTER LES MEMBRES FIRESTORE
   useEffect(() => {
-    const unsubMembres = onSnapshot(collection(db, 'membres'), (snapshot) => {
+    const unsubMembres = onSnapshotCached(collection(db, 'membres'), (snapshot) => {
       const membresData: Membre[] = snapshot.docs.map((docSnap) => {
         const data = docSnap.data();
         return {
@@ -210,7 +219,7 @@ export default function ContributionsPage() {
 
   // 3. ÉCOUTER LES TRANSACTIONS DE CONTRIBUTIONS FIRESTORE
   useEffect(() => {
-    const unsubContributions = onSnapshot(collection(db, 'contributions'), (snapshot) => {
+    const unsubContributions = onSnapshotCached(collection(db, 'contributions'), (snapshot) => {
       const contribs: ContributionDoc[] = snapshot.docs.map((docSnap) => {
         const data = docSnap.data();
         return {
@@ -234,7 +243,7 @@ export default function ContributionsPage() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'contributions_speciales'), (snapshot) => {
+    const unsubscribe = onSnapshotCached(collection(db, 'contributions_speciales'), (snapshot) => {
       setRawContributionsSpeciales(snapshot.docs.map((document) => {
         const data = document.data();
         return {
@@ -258,7 +267,7 @@ export default function ContributionsPage() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'penalites'), (snapshot) => {
+    const unsubscribe = onSnapshotCached(collection(db, 'penalites'), (snapshot) => {
       setPenalites(snapshot.docs.map((document) => {
         const data = document.data();
         return {
@@ -284,7 +293,7 @@ export default function ContributionsPage() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'paiements_penalites'), (snapshot) => {
+    const unsubscribe = onSnapshotCached(collection(db, 'paiements_penalites'), (snapshot) => {
       setPaiementsPenalites(snapshot.docs.map((document) => {
         const data = document.data();
         return {
@@ -433,6 +442,10 @@ export default function ContributionsPage() {
     moisSpecial?: string;
   }) => {
     try {
+      if (!isCaisseConfigured) {
+        throw new Error('Veuillez d’abord configurer la caisse dans Règles et Paramètres.');
+      }
+
       const estMoisSpecial = formData.typeContribution === 'mois-special';
       const montantVerse = formData.montantVerse;
       const membre = membres.find((item) => item.id === formData.membreId);
@@ -749,7 +762,7 @@ export default function ContributionsPage() {
     moisFuturs: item.moisFutursPayes.join(', '),
     dernierPaiement: item.dernierPaiementDate || '—',
   });
-  const cotisationsExportColumns: CsvColumn<ReturnType<typeof toCotisationExportRow>>[] = [
+  const cotisationsExportColumns: PdfColumn<ReturnType<typeof toCotisationExportRow>>[] = [
     { header: 'Membre', value: (row) => row.nom },
     { header: 'Téléphone', value: (row) => row.telephone },
     { header: 'Total cotisé (FC)', value: (row) => row.totalCotise },
@@ -760,7 +773,7 @@ export default function ContributionsPage() {
     { header: 'Mois payés d’avance', value: (row) => row.moisFuturs },
     { header: 'Dernier paiement', value: (row) => row.dernierPaiement },
   ];
-  const moisSpecialExportColumns: CsvColumn<ContributionSpeciale>[] = [
+  const moisSpecialExportColumns: PdfColumn<ContributionSpeciale>[] = [
     { header: 'Membre', value: (row) => row.nomMembre },
     { header: 'Mois spécial', value: (row) => row.moisSpecial },
     { header: 'Montant requis (FC)', value: (row) => row.montantRequis },
@@ -770,35 +783,8 @@ export default function ContributionsPage() {
     { header: 'Mode de paiement', value: (row) => row.modePaiement },
     { header: 'Date de paiement', value: (row) => row.datePaiement },
   ];
-  const toPenaliteExportRow = (penalite: PenaliteAvecMembre) => ({
-    membre: penalite.nomMembre,
-    periode: penalite.moisDeclenchementKey,
-    du: penalite.montantDu,
-    paye: penalite.montantPaye,
-    solde: soldePenalite(penalite),
-    dernierPaiement: penalite.dateDernierPaiement || '—',
-  });
-  const buildPenalitesExportRows = (rows: readonly PenaliteAvecMembre[]) => [
-    ...rows.map(toPenaliteExportRow),
-    {
-      membre: 'TOTAL',
-      periode: `${rows.length} pénalité(s)`,
-      du: rows.reduce((total, penalite) => total + penalite.montantDu, 0),
-      paye: rows.reduce((total, penalite) => total + penalite.montantPaye, 0),
-      solde: rows.reduce((total, penalite) => total + soldePenalite(penalite), 0),
-      dernierPaiement: '',
-    },
-  ];
-  const penalitesExportColumns: CsvColumn<ReturnType<typeof toPenaliteExportRow>>[] = [
-    { header: 'Membre', value: (row) => row.membre },
-    { header: 'Période déclenchée', value: (row) => row.periode },
-    { header: 'Montant dû (FC)', value: (row) => row.du },
-    { header: 'Montant payé (FC)', value: (row) => row.paye },
-    { header: 'Solde restant (FC)', value: (row) => row.solde },
-    { header: 'Dernier paiement', value: (row) => row.dernierPaiement },
-  ];
   return (
-    <div className="relative space-y-6">
+    <div className="relative w-full min-w-0 max-w-full space-y-6">
       {/* Toast de notification */}
       {toast && (
         <Toast
@@ -808,10 +794,28 @@ export default function ContributionsPage() {
         />
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Gestion des Contributions</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+      {!configLoaded || !isCaisseConfigured ? (
+        <div role="alert" className="flex min-w-0 flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 break-words">
+            {!configLoaded
+              ? 'Chargement des paramètres de la caisse…'
+              : 'La caisse n’est pas encore configurée. Enregistrez ses paramètres avant toute contribution.'}
+          </p>
+          {configLoaded && (
+            <Link
+              href="/dashboard/regles?tab=parametres"
+              className="inline-flex shrink-0 items-center justify-center rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold transition-colors hover:bg-amber-100 dark:border-amber-800 dark:hover:bg-amber-900/50"
+            >
+              Configurer la caisse
+            </Link>
+          )}
+        </div>
+      ) : null}
+
+      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="break-words text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">Gestion des Contributions</h2>
+          <p className="break-words text-sm text-slate-500 dark:text-slate-400">
             {activeTab === 'cotisations'
               ? <>Suivi basé sur le lancement de la caisse au <strong>{caisseConfig.dateDebutCaisse}</strong> ({caisseConfig.cotisationMensuelle.toLocaleString()} FC/mois).</>
               : activeTab === 'mois-special'
@@ -822,22 +826,27 @@ export default function ContributionsPage() {
                 : <>Suivi des pénalités enregistrées, des paiements partiels et des soldes restants.</>}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
 
           {activeTab === 'penalites' ? (
             <button
               type="button"
               onClick={() => setIsPayPenaliteOpen(true)}
               disabled={membresAvecPenalite.length === 0}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 sm:w-auto"
             >
               <HandCoins size={18} /> Payer une pénalité
             </button>
           ) : (
             <button
               onClick={() => setIsDrawerOpen(true)}
-              disabled={activeTab === 'mois-special' && !caisseConfig.moisSpecialActif}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
+              disabled={!configLoaded || !isCaisseConfigured || (activeTab === 'mois-special' && !caisseConfig.moisSpecialActif)}
+              title={!configLoaded || !isCaisseConfigured
+                ? 'Configurez d’abord la caisse dans Règles et Paramètres.'
+                : activeTab === 'mois-special' && !caisseConfig.moisSpecialActif
+                  ? 'Activez le mois spécial dans les paramètres.'
+                  : undefined}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 sm:w-auto"
             >
               <PlusCircle size={18} />
               {activeTab === 'cotisations' ? 'Nouvelle Contribution' : 'Nouveau Mois spécial'}
@@ -858,7 +867,7 @@ export default function ContributionsPage() {
           nombreMembres={contributionsData.length}
           isLoading={isLoading || isSpecialLoading}
           onView={openHistoriqueView}
-          onExport={(rows) => exportCsv('rapport-cotisations', cotisationsExportColumns, rows.map(toCotisationExportRow))}
+          onExport={(rows) => exportPdf('rapport-cotisations', cotisationsExportColumns, rows.map(toCotisationExportRow))}
         />
       ) : activeTab === 'mois-special' ? (
         <SpecialMonthSection
@@ -867,18 +876,18 @@ export default function ContributionsPage() {
           nombreVersements={paiementsMoisSpecial.length}
           isLoading={isLoading || isSpecialLoading}
           exportLabel="Exporter le rapport"
-          onExport={(rows) => exportCsv('rapport-mois-special', moisSpecialExportColumns, rows)}
+          onExport={(rows) => exportPdf('rapport-mois-special', moisSpecialExportColumns, rows)}
         />
       ) : (
         <PenaltiesSection
           penalites={penalitesAvecMembre}
+          paiements={paiementsPenalites}
           totalDu={totalPenalitesDues}
           totalPaye={totalPenalitesPayees}
           soldeTotal={totalPenalitesRestantes}
           nombrePaiements={paiementsPenalites.length}
           isLoading={isPenaltiesLoading || isLoading}
           exportLabel="Exporter les pénalités"
-          onExport={(rows) => exportCsv('rapport-penalites', penalitesExportColumns, buildPenalitesExportRows(rows))}
         />
       )}
 

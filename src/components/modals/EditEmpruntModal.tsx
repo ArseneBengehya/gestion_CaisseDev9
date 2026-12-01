@@ -74,7 +74,13 @@ export default function EditEmpruntModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Modifier l'Emprunt" maxWidth="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Modifier l’emprunt"
+      subtitle="Ajustez les conditions de cet emprunt avant de confirmer la mise à jour."
+      maxWidth="md"
+    >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-1">

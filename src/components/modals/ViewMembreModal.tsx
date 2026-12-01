@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Modal from '../ui/Modal';
+import Drawer from '@/src/components/ui/Drawer';
 import { Membre } from '@/src/types';
 import { Phone, Mail, CheckCircle, AlertCircle, Calendar } from 'lucide-react';
 
@@ -21,11 +21,12 @@ export default function ViewMembreModal({
   const photoUrl = membre.photoUrl || membre.avatarUrl;
 
   return (
-    <Modal
+    <Drawer
       isOpen={isOpen}
       onClose={onClose}
       title="Profil du Membre"
-      maxWidth="md"
+      subtitle="Consultez les coordonnées et le statut du membre."
+      position="right"
     >
       <div className="space-y-6">
         {/* En-tête profil */}
@@ -92,6 +93,6 @@ export default function ViewMembreModal({
           </button>
         </div>
       </div>
-    </Modal>
+    </Drawer>
   );
 }

@@ -14,9 +14,6 @@ interface EditMembreModalProps {
 
 
 export default function EditMembreModal({ isOpen, onClose, membre, onSubmit }: EditMembreModalProps) {
-  const [nomComplet, setNomComplet] = React.useState('');
-  const [email, setEmail] = React.useState('');
-  const [telephone, setTelephone] = React.useState('');
   const [statut, setStatut] = React.useState<'ACTIF' | 'INACTIF'>('ACTIF');
   const [role, setRole] = React.useState<'ADMIN' | 'MEMBRE'>('MEMBRE');
   const [submitError, setSubmitError] = React.useState('');
@@ -24,12 +21,9 @@ export default function EditMembreModal({ isOpen, onClose, membre, onSubmit }: E
 
   React.useEffect(() => {
     if (!membre) return;
-    setNomComplet(membre.nomComplet || `${membre.prenom || ''} ${membre.nom || ''}`.trim());
-    setEmail(membre.email || '');
-    setTelephone(membre.telephone || '');
     setStatut(membre.statut === 'INACTIF' ? 'INACTIF' : 'ACTIF');
     setRole(membre.role === 'ADMIN' ? 'ADMIN' : 'MEMBRE');
-      setSubmitError('');
+    setSubmitError('');
   }, [membre]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -39,17 +33,8 @@ export default function EditMembreModal({ isOpen, onClose, membre, onSubmit }: E
     setIsSaving(true);
     setSubmitError('');
     try {
-      const parts = nomComplet.trim().split(' ');
-      const prenom = parts[0] || '';
-      const nom = parts.slice(1).join(' ') || prenom;
-
       await onSubmit({
         ...membre,
-        nom,
-        prenom,
-        nomComplet: nomComplet.trim(),
-        email: email.trim(),
-        telephone: telephone.trim(),
         statut,
         role,
       });
@@ -67,7 +52,13 @@ export default function EditMembreModal({ isOpen, onClose, membre, onSubmit }: E
   const labelClassName = 'mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300';
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Modifier les informations du membre" maxWidth="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Modifier le rôle et le statut"
+      subtitle="Choisissez les droits d’accès et l’état du membre."
+      maxWidth="md"
+    >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
           <div className="rounded-xl bg-white p-2.5 text-slate-600 shadow-sm dark:bg-slate-900 dark:text-slate-200">
@@ -79,23 +70,7 @@ export default function EditMembreModal({ isOpen, onClose, membre, onSubmit }: E
           </div>
           <div>
             <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{membre?.nomComplet}</p>
-            {/* <p className="text-xs text-slate-500 dark:text-slate-400">Les informations et la photo sont synchronisées avec Firestore.</p> */}
-          </div>
-        </div>
-
-        <div>
-          <label className={labelClassName}>Nom complet</label>
-          <input value={nomComplet} onChange={(event) => setNomComplet(event.target.value)} required placeholder="Ex. Arsène Bengehya" className={inputClassName} />
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className={labelClassName}>Téléphone</label>
-            <input type="tel" value={telephone} onChange={(event) => setTelephone(event.target.value)} required className={inputClassName} />
-          </div>
-          <div>
-            <label className={labelClassName}>Email</label>
-            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Ex. membre@gmail.com" className={inputClassName} />
+            <p className="text-xs text-slate-500 dark:text-slate-400">Seuls le rôle et le statut peuvent être modifiés par l’administration.</p>
           </div>
         </div>
 

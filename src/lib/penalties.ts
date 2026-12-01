@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, query, runTransaction, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDocs, query, runTransaction, where } from 'firebase/firestore';
 import { db } from '@/src/lib/firebase';
 import { moisImpayesPour, nombreMoisAttendus } from '@/src/lib/contribution-months';
 
@@ -11,6 +11,8 @@ export interface Penalite {
   moisDeclenchementKey: string;
   montantDu: number;
   montantPaye: number;
+  montantBase?: number;
+  tauxApplique?: number;
   statut: string;
   dateCreation: string;
   dateDernierPaiement?: string;
@@ -113,20 +115,26 @@ export const enregistrerPaiementPenalite = async (
 
 export const assurerPenalites = async (
   membreId: string,
-  moisImpayes: readonly string[],
+  moisImpayes: readonly { mois: string; montantRequis: number }[],
   moisRetardAvantPenalite: number,
-  montantPenalite: number
+  tauxPenalite: number
 ): Promise<void> => {
   if (!membreId.trim()) throw new Error('Un membre doit être précisé pour enregistrer une pénalité.');
   if (!Number.isInteger(moisRetardAvantPenalite) || moisRetardAvantPenalite < 1) {
     throw new Error('Le seuil de pénalité doit être un nombre entier positif.');
   }
-  if (!Number.isFinite(montantPenalite) || montantPenalite <= 0) {
-    throw new Error('Le montant de pénalité doit être supérieur à zéro.');
+  if (!Number.isFinite(tauxPenalite) || tauxPenalite < 0 || tauxPenalite > 100) {
+    throw new Error('Le taux de pénalité doit être compris entre 0 et 100%.');
   }
 
   for (let index = moisRetardAvantPenalite - 1; index < moisImpayes.length; index += moisRetardAvantPenalite) {
-    const moisDeclenchementKey = moisImpayes[index];
+    const moisDeclenchementKey = moisImpayes[index].mois;
+    const debutTranche = index - moisRetardAvantPenalite + 1;
+    const montantBase = moisImpayes
+      .slice(debutTranche, index + 1)
+      .reduce((total, mois) => total + Math.max(0, Number(mois.montantRequis) || 0), 0);
+    const montantPenalite = Math.round((montantBase * tauxPenalite) / 100);
+    if (montantPenalite <= 0) continue;
     const penaliteRef = doc(db, 'penalites', `${membreId}_${moisDeclenchementKey}`);
 
     await runTransaction(db, async (transaction) => {
@@ -138,37 +146,12 @@ export const assurerPenalites = async (
           moisDeclenchementKey,
           montantDu: montantPenalite,
           montantPaye: 0,
+          montantBase,
+          tauxApplique: tauxPenalite,
           statut: 'A_PAYER',
           dateCreation: new Date().toISOString(),
         });
       }
     });
-  }
-};
-
-export const synchroniserMontantPenalites = async (montantPenalite: number): Promise<void> => {
-  if (!Number.isFinite(montantPenalite) || montantPenalite < 0) {
-    throw new Error('Le montant de pénalité doit être un nombre positif ou nul.');
-  }
-
-  const snapshot = await getDocs(collection(db, 'penalites'));
-  const updates = snapshot.docs.flatMap((penaliteDoc) => {
-    const data = penaliteDoc.data();
-    const montantDu = Number(data.montantDu) || 0;
-    const montantPaye = Number(data.montantPaye) || 0;
-    if (soldePenalite({ montantDu, montantPaye }) === 0) return [];
-
-    const nouveauMontantDu = Math.max(montantPaye, montantPenalite);
-    return nouveauMontantDu === montantDu
-      ? []
-      : [{ ref: penaliteDoc.ref, montantDu: nouveauMontantDu }];
-  });
-
-  for (let index = 0; index < updates.length; index += 450) {
-    const batch = writeBatch(db);
-    updates.slice(index, index + 450).forEach(({ ref, montantDu }) => {
-      batch.update(ref, { montantDu });
-    });
-    await batch.commit();
   }
 };

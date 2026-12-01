@@ -13,7 +13,13 @@ interface LogoutModalProps {
 
 export default function LogoutModal({ isOpen, onClose, onConfirm }: LogoutModalProps) {
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Confirmation de Déconnexion" maxWidth="sm">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Confirmer la déconnexion"
+      subtitle="Vous allez fermer votre session sur cet appareil."
+      maxWidth="sm"
+    >
       <div className="space-y-4 pt-1">
         <div className="flex items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">
           <AlertCircle size={24} className="shrink-0" />

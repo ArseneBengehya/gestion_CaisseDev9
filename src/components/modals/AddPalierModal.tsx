@@ -42,7 +42,12 @@ export default function AddPalierModal({ isOpen, onClose, onAdd }: AddPalierModa
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Nouveau pourcentage de remboursement">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Nouveau pourcentage de remboursement"
+      subtitle="Définissez une tranche d’emprunt, son délai et le taux appliqué."
+    >
       <form onSubmit={handleSubmit} className="space-y-4 p-1">
         <div className="grid grid-cols-2 gap-3">
           <div>

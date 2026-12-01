@@ -6,7 +6,6 @@ import {
   UserPlus,
   Save,
   Shield,
-  Key,
   Image as ImageIcon,
   Send,
   Upload,
@@ -23,23 +22,11 @@ interface AddMembreModalProps {
     email: string;
     role: 'ADMIN' | 'MEMBRE';
     photoFile: File | null;
-    motDePasse: string;
-    envoyerWhatsApp: boolean;
   }) => void | Promise<void>;
 }
 
 const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
-// Génère un mot de passe de 6 caractères, comme dans le formulaire d'origine.
-const generatePassword = () => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let pass = '';
-  for (let i = 0; i < 6; i++) {
-    pass += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return pass;
-};
 
 export default function AddMembreModal({ isOpen, onClose, onSubmit }: AddMembreModalProps) {
   const [nomComplet, setNomComplet] = React.useState('');
@@ -48,8 +35,6 @@ export default function AddMembreModal({ isOpen, onClose, onSubmit }: AddMembreM
   const [role, setRole] = React.useState<'ADMIN' | 'MEMBRE'>('MEMBRE');
   const [photoFile, setPhotoFile] = React.useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = React.useState('');
-  const [motDePasse, setMotDePasse] = React.useState('');
-  const [envoyerWhatsApp, setEnvoyerWhatsApp] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const [photoError, setPhotoError] = React.useState('');
   const [submitError, setSubmitError] = React.useState('');
@@ -57,7 +42,6 @@ export default function AddMembreModal({ isOpen, onClose, onSubmit }: AddMembreM
 
   React.useEffect(() => {
     if (isOpen) {
-      setMotDePasse(generatePassword());
       setPhotoError('');
       setSubmitError('');
     }
@@ -110,8 +94,6 @@ export default function AddMembreModal({ isOpen, onClose, onSubmit }: AddMembreM
         email: email.trim(),
         role,
         photoFile,
-        motDePasse,
-        envoyerWhatsApp,
       });
 
       setNomComplet('');
@@ -120,7 +102,6 @@ export default function AddMembreModal({ isOpen, onClose, onSubmit }: AddMembreM
       setRole('MEMBRE');
       setPhotoFile(null);
       setPhotoPreview('');
-      setEnvoyerWhatsApp(true);
       setPhotoError('');
       setSubmitError('');
       onClose();
@@ -136,15 +117,21 @@ export default function AddMembreModal({ isOpen, onClose, onSubmit }: AddMembreM
   const labelClassName = 'mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300';
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Ajouter un nouveau membre" maxWidth="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Ajouter un nouveau membre"
+      subtitle="Formulaire d’inscription à la caisse : renseignez les informations et les accès du membre."
+      maxWidth="md"
+    >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
           <div className="rounded-xl bg-white p-2.5 text-slate-600 shadow-sm dark:bg-slate-900 dark:text-slate-200">
             <UserPlus size={20} />
           </div>
           <div>
-            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Nouveau membre & identifiants</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Un mot de passe sera généré et pourra être envoyé au membre.</p>
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Nouveau membre et accès</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Un lien Firebase à usage unique permettra au membre de choisir son mot de passe.</p>
           </div>
         </div>
 
@@ -162,7 +149,7 @@ export default function AddMembreModal({ isOpen, onClose, onSubmit }: AddMembreM
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label className={labelClassName}>Téléphone (WhatsApp)</label>
+            <label className={labelClassName}>Numéro de téléphone</label>
             <input
               type="tel"
               value={telephone}
@@ -173,15 +160,23 @@ export default function AddMembreModal({ isOpen, onClose, onSubmit }: AddMembreM
             />
           </div>
           <div>
-            <label className={labelClassName}>Adresse email (facultatif)</label>
+            <label className={labelClassName}>Adresse e-mail</label>
             <input
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
+              required
               placeholder="Entrez l'email"
               className={inputClassName}
             />
           </div>
+        </div>
+
+        <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-200">
+          <Send size={16} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <p>
+            Un seul e-mail de bienvenue sera envoyé avec le lien sécurisé permettant au membre de choisir son mot de passe.
+          </p>
         </div>
 
         {/* Sélection du fichier image : aucun lien à saisir */}

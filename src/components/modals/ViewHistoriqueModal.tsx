@@ -18,7 +18,7 @@ export default function ViewHistoriqueModal({
   data,
   montantMensuel = 5000,
 }: ViewHistoriqueModalProps) {
-  const [isFullScreen, setIsFullScreen] = useState(true);
+  const [isFullScreen, setIsFullScreen] = useState(false);
 
   if (!data) return null;
   const historyRows = [...(data.historiquePaiements || [])]
@@ -28,7 +28,8 @@ export default function ViewHistoriqueModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Historique des Contributions - ${data.membre.prenom} ${data.membre.nom}`}
+      title="Historique des contributions"
+      subtitle={`${data.membre.prenom} ${data.membre.nom} · détail des versements et des mois couverts.`}
       maxWidth="2xl"
       isFullScreen={isFullScreen}
       setIsFullScreen={setIsFullScreen}
@@ -62,8 +63,8 @@ export default function ViewHistoriqueModal({
             Détail des mois payés et validés
           </h4>
 
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
-            <table className="w-full text-left border-collapse">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+            <table className="w-full min-w-[700px] border-collapse text-left">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase font-semibold">
                   <th className="px-6 py-3">Mois Concerné</th>

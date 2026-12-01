@@ -58,7 +58,13 @@ export default function PayPenaliteModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={() => !isSubmitting && onClose()} title="Payer une pénalité" maxWidth="md">
+    <Modal
+      isOpen={isOpen}
+      onClose={() => !isSubmitting && onClose()}
+      title="Payer une pénalité"
+      subtitle="Sélectionnez le membre et le montant à affecter à ses pénalités impayées."
+      maxWidth="md"
+    >
       <form onSubmit={handleSubmit} className="space-y-5">
         {membres.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center dark:border-slate-700">
