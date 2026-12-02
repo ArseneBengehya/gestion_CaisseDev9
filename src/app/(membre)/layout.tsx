@@ -192,7 +192,20 @@ export default function MembreLayout({
   if (!isAuthorized) {
     return (
       <div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
-        <PageSkeleton layout="member-dashboard" />
+        <PageSkeleton
+          layout={
+            pathname === "/espace_Membre/profil"
+              ? "profile"
+              : pathname.startsWith("/espace_Membre/transactions")
+                ? "cards-table"
+                : pathname.startsWith("/espace_Membre/regles")
+                  ? "rules"
+                  : "member-dashboard"
+          }
+          cards={3}
+          columns={5}
+          rows={6}
+        />
       </div>
     );
   }

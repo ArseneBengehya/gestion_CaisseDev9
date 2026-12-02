@@ -168,29 +168,51 @@ function MemberDashboardSkeleton() {
 
 function ProfileSkeleton() {
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div className="space-y-2">
-          <SkeletonBlock className="h-7 w-40" />
-          <SkeletonBlock className="h-4 w-72 max-w-full" />
-        </div>
-        <SkeletonBlock className="h-10 w-36 shrink-0 rounded-xl" />
+    <div className="max-w-6xl space-y-8 pb-6">
+      <div className="space-y-2">
+        <SkeletonBlock className="h-7 w-40" />
+        <SkeletonBlock className="h-4 w-72 max-w-full" />
       </div>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="flex flex-col items-center rounded-3xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
+        <div className="flex flex-col items-center rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
           <SkeletonBlock className="h-40 w-40 rounded-full" />
           <SkeletonBlock className="mt-5 h-6 w-40" />
-          <SkeletonBlock className="mt-3 h-4 w-32" />
-          <div className="mt-6 w-full space-y-3">
-            <SkeletonBlock className="h-12 w-full rounded-xl" />
-            <SkeletonBlock className="h-12 w-full rounded-xl" />
+          <SkeletonBlock className="mt-2 h-3 w-36" />
+          <div className="mt-4 flex justify-center gap-2">
+            <SkeletonBlock className="h-6 w-20 rounded-full" />
+            <SkeletonBlock className="h-6 w-16 rounded-full" />
           </div>
+          <SkeletonBlock className="mt-4 h-10 w-44 rounded-xl" />
         </div>
-        <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 lg:col-span-7">
-          <SkeletonBlock className="h-5 w-48" />
-          {Array.from({ length: 5 }, (_, index) => (
-            <SkeletonBlock key={index} className="h-14 w-full rounded-xl" />
-          ))}
+        <div className="space-y-6 lg:col-span-7">
+          <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <SkeletonBlock className="h-4 w-48" />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {Array.from({ length: 4 }, (_, index) => (
+                <div
+                  key={index}
+                  className="space-y-2 rounded-2xl border border-slate-100 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/40"
+                >
+                  <SkeletonBlock className="h-3 w-2/3" />
+                  <SkeletonBlock className="h-4 w-4/5" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <SkeletonBlock className="h-4 w-64 max-w-full" />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {Array.from({ length: 3 }, (_, index) => (
+                <div
+                  key={index}
+                  className="space-y-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/40"
+                >
+                  <SkeletonBlock className="h-3 w-4/5" />
+                  <SkeletonBlock className="h-6 w-3/4" />
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>

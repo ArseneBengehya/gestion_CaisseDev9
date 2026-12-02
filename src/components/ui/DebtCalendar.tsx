@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import Modal from './Modal';
 
 export interface MonthlyDebtMember {
   id: string;
@@ -26,9 +27,16 @@ export default function DebtCalendar({
   const currentYear = Number(moisActuel.slice(0, 4));
   const [year, setYear] = useState(currentYear);
   const [selectedMonth, setSelectedMonth] = useState(moisActuel);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const selectedDebtors = dettesParMois[selectedMonth] || [];
   const isBeforeStart = selectedMonth < moisDebutCaisse;
   const isFuture = selectedMonth > moisActuel;
+  const selectedMonthLabel = new Date(
+    Number(selectedMonth.slice(0, 4)),
+    Number(selectedMonth.slice(5, 7)) - 1,
+    1
+  ).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const totalSelectedDebt = selectedDebtors.reduce((total, debtor) => total + debtor.montant, 0);
 
   const months = Array.from({ length: 12 }, (_, index) => {
     const key = formatMonthKey(year, index);
@@ -85,7 +93,18 @@ export default function DebtCalendar({
             <button
               key={month.key}
               type="button"
-              onClick={() => setSelectedMonth(month.key)}
+              onClick={() => {
+                setSelectedMonth(month.key);
+                setIsDetailsOpen(true);
+              }}
+              aria-haspopup="dialog"
+              aria-label={`${month.label} ${year}, ${
+                isMonthBeforeStart
+                  ? 'avant le début de la caisse'
+                  : isMonthFuture
+                    ? 'à venir'
+                    : `${month.debtors.length} membre(s) en dette`
+              }`}
               className={`min-h-24 rounded-xl border p-3 text-left transition-colors ${
                 isSelected
                   ? 'border-slate-900 bg-gray-600 text-white dark:border-white dark:bg-white dark:text-slate-900'
@@ -111,30 +130,44 @@ export default function DebtCalendar({
         })}
       </div>
 
-      <div className="border-t border-slate-100 px-4 py-4 sm:px-6 dark:border-slate-800">
-        <h3 className="text-sm font-bold capitalize text-slate-900 dark:text-white">
-          {new Date(Number(selectedMonth.slice(0, 4)), Number(selectedMonth.slice(5, 7)) - 1, 1)
-            .toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}
-        </h3>
-        {isBeforeStart ? (
-          <p className="mt-2 text-sm text-slate-500">La caisse n’avait pas encore commencé ce mois-là.</p>
-        ) : isFuture ? (
-          <p className="mt-2 text-sm text-slate-500">Ce mois n’est pas encore arrivé.</p>
-        ) : selectedDebtors.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-500">Aucun membre en dette pour ce mois.</p>
+      <Modal
+        isOpen={isDetailsOpen}
+        onClose={() => setIsDetailsOpen(false)}
+        title={`Membres en dette — ${selectedMonthLabel}`}
+        subtitle={
+          isBeforeStart
+            ? 'La caisse n’avait pas encore commencé ce mois-là.'
+            : isFuture
+              ? 'Ce mois n’est pas encore arrivé.'
+              : `${selectedDebtors.length} membre(s) n’ont pas encore payé pour ce mois.`
+        }
+        maxWidth="md"
+      >
+        {selectedDebtors.length === 0 ? (
+          !isBeforeStart && !isFuture && (
+            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              Aucun membre en dette pour ce mois.
+            </p>
+          )
         ) : (
-          <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-            {selectedDebtors.map((debtor) => (
-              <li key={debtor.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span className="font-medium text-slate-700 dark:text-slate-200">{debtor.nom}</span>
-                <span className="whitespace-nowrap font-semibold">
-                  {debtor.montant.toLocaleString('fr-FR')} FC
-                </span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {selectedDebtors.map((debtor) => (
+                <li key={debtor.id} className="flex items-center justify-between gap-3 py-3 text-sm first:pt-0">
+                  <span className="font-medium text-slate-700 dark:text-slate-200">{debtor.nom}</span>
+                  <span className="whitespace-nowrap font-semibold">
+                    {debtor.montant.toLocaleString('fr-FR')} FC
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-3 text-sm font-bold dark:border-slate-700">
+              <span>Total dû</span>
+              <span>{totalSelectedDebt.toLocaleString('fr-FR')} FC</span>
+            </div>
+          </>
         )}
-      </div>
+      </Modal>
     </section>
   );
 }

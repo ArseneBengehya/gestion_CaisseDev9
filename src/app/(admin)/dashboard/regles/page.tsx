@@ -13,6 +13,7 @@ import PageSkeleton from '@/src/components/ui/PageSkeleton';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '@/src/lib/firebase';
 import type { PdfColumn } from '@/src/lib/export-pdf';
+import { isCaisseConfigComplete } from '@/src/lib/caisse-config';
 
 interface PalierPret {
   id: string | number;
@@ -376,7 +377,7 @@ export default function ReglesEtParametresPage() {
     if (
       !draftConfig.dateDebutCaisse ||
       (draftConfig.moisSpecialActif && !/^(0[1-9]|1[0-2])$/.test(draftConfig.moisSpecial)) ||
-      !Number.isFinite(draftConfig.cotisationMensuelle) || draftConfig.cotisationMensuelle < 0 ||
+      !Number.isFinite(draftConfig.cotisationMensuelle) || draftConfig.cotisationMensuelle <= 0 ||
       !Number.isFinite(draftConfig.cotisationMoisSpecial) || draftConfig.cotisationMoisSpecial < 0 ||
       !Number.isInteger(draftConfig.moisRetardAvantPenalite) || draftConfig.moisRetardAvantPenalite < 1 ||
       !Number.isFinite(draftConfig.tauxPenalite) || draftConfig.tauxPenalite < 0 || draftConfig.tauxPenalite > 100 ||
@@ -384,7 +385,7 @@ export default function ReglesEtParametresPage() {
       draftConfig.reserveMinimumPercent < 0 ||
       draftConfig.reserveMinimumPercent > 100
     ) {
-      showToast('error', 'Vérifiez la date, les montants, le taux de pénalité et la réserve minimale.');
+      showToast('error', 'La date de début doit être valide et la cotisation standard supérieure à zéro. Vérifiez aussi les autres paramètres.');
       return;
     }
 
@@ -394,10 +395,18 @@ export default function ReglesEtParametresPage() {
         ? draftConfig.moisSpecialActifDepuis || dateActivationLocaleKey(new Date())
         : '',
     };
+    if (!isCaisseConfigComplete(configASauvegarder)) {
+      showToast('error', 'La date de début ou la cotisation standard n’est pas valide.');
+      return;
+    }
 
     setIsSavingSettings(true);
     try {
-      await setDoc(SETTINGS_CONFIG_REF, { ...configASauvegarder, updatedAt: new Date().toISOString() }, { merge: true });
+      const savedConfig = {
+        ...configASauvegarder,
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(SETTINGS_CONFIG_REF, savedConfig, { merge: true });
       setCotisationMensuelle(configASauvegarder.cotisationMensuelle);
       setCotisationMoisSpecial(configASauvegarder.cotisationMoisSpecial);
       setMoisSpecial(configASauvegarder.moisSpecial);

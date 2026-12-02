@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { User, Menu, UserCheck } from 'lucide-react';
 import Sidebar from '@/src/components/Sidebar';
 import ThemeToggle from '@/src/components/ui/ThemeToggle';
@@ -17,6 +17,7 @@ export default function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const pathname = usePathname();
   const router = useRouter();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isAuthorized, setIsAuthorized] = useState(false);
@@ -93,7 +94,36 @@ export default function AdminLayout({
   if (!isAuthorized) {
     return (
       <div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 sm:p-8">
-        <PageSkeleton layout="dashboard" />
+        <PageSkeleton
+          layout={
+            pathname.startsWith('/dashboard/membres')
+              ? 'table'
+              : pathname.startsWith('/dashboard/retards')
+                ? 'cards'
+                : pathname.startsWith('/dashboard/regles')
+                  ? 'cards-table'
+                  : pathname.startsWith('/dashboard/emprunts')
+                    ? 'cards-table'
+                    : pathname.startsWith('/dashboard/depenses')
+                      ? 'cards-table'
+                      : 'dashboard'
+          }
+          cards={
+            pathname.startsWith('/dashboard/emprunts') || pathname.startsWith('/dashboard/depenses')
+              ? 2
+              : 3
+          }
+          columns={
+            pathname.startsWith('/dashboard/membres')
+              ? 6
+              : pathname.startsWith('/dashboard/emprunts')
+                ? 6
+                : pathname.startsWith('/dashboard/depenses')
+                  ? 5
+                  : 3
+          }
+          rows={6}
+        />
       </div>
     );
   }
