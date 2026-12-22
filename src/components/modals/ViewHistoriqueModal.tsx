@@ -36,26 +36,28 @@ export default function ViewHistoriqueModal({
     >
       <div className="space-y-6 max-w-4xl mx-auto">
         {/* Résumé du membre */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
-          <div>
-            <p className="text-xs font-medium text-slate-500">Total Versé</p>
-            <p className="text-xl font-serif mt-1">
-              {data.montantTotalCotise.toLocaleString()} FC
-            </p>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-slate-500">Mois Payés</p>
-            <p className="text-xl font-serif  mt-1">
-              {data.moisPayes.length} mois
-            </p>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-slate-500">Dette Actuelle</p>
-            <p className={`text-xl font-serif mt-1 ${data.detteActuelle > 0 }`}>
-              {data.detteActuelle > 0 ? `${data.detteActuelle.toLocaleString()} FC` : 'Aucune'}
-            </p>
-          </div>
-        </div>
+<div className="grid grid-cols-3 sm:grid-cols-3 gap-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
+  <div className="flex flex-col items-center justify-between gap-2 sm:flex-col sm:items-start sm:justify-start sm:gap-0">
+    <p className="text-xs font-medium text-slate-500">Total Versé</p>
+    <p className="text-xl font-serif sm:mt-1">
+      {data.montantTotalCotise.toLocaleString()} FC
+    </p>
+  </div>
+
+  <div className="flex flex-col items-center justify-between gap-2 sm:flex-col sm:items-start sm:justify-start sm:gap-0">
+    <p className="text-xs font-medium text-slate-500">Mois Payés</p>
+    <p className="text-xl font-serif sm:mt-1">
+      {data.moisPayes.length} mois
+    </p>
+  </div>
+
+  <div className="flex flex-col items-center justify-between gap-2 sm:flex-col sm:items-start sm:justify-start sm:gap-0">
+    <p className="text-xs font-medium text-slate-500">Dette Actuelle</p>
+    <p className={`text-xl font-serif sm:mt-1 ${data.detteActuelle > 0 ? 'text-rose-600' : 'text-slate-900'}`}>
+      {data.detteActuelle > 0 ? `${data.detteActuelle.toLocaleString()} FC` : 'Aucune'}
+    </p>
+  </div>
+</div>
 
         {/* Liste détaillée des mois couverts */}
         <div>

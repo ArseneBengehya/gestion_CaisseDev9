@@ -447,7 +447,7 @@ export default function RetardsPage() {
       {isLoading ? (
         <PageSkeleton layout="cards" cards={3} />
       ) : (
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3">
         <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -476,7 +476,7 @@ export default function RetardsPage() {
           </p>
         </div>
 
-        <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+        <div className="group col-span-2 sm:col-span-1 relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Pénalités enregistrées

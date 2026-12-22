@@ -91,6 +91,7 @@ export default function AdminDashboardPage() {
   const [dateDebutCaisse, setDateDebutCaisse] = useState(DATE_DEBUT_CAISSE_PAR_DEFAUT);
   const [moisActuel, setMoisActuel] = useState(monthKeyFor(new Date()));
   const [isLoading, setIsLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState<string[]>([]);
 
   useEffect(() => {
     let membres: DashboardMember[] = [];
@@ -106,12 +107,18 @@ export default function AdminDashboardPage() {
     let moisSpecial = '';
     let moisSpecialActifDepuis = '';
     let dateDebut = DATE_DEBUT_CAISSE_PAR_DEFAUT;
-    let loadedSources = 0;
+    const loadedSources = new Set<string>();
     const sourceCount = 9;
 
-    const markSourceLoaded = () => {
-      loadedSources += 1;
-      if (loadedSources >= sourceCount) setIsLoading(false);
+    const markSourceLoaded = (source: string) => {
+      loadedSources.add(source);
+      if (loadedSources.size >= sourceCount) setIsLoading(false);
+    };
+
+    const markSourceFailed = (source: string, error: unknown) => {
+      console.error(`Erreur de synchronisation de la source ${source} :`, error);
+      setLoadErrors((current) => current.includes(source) ? current : [...current, source]);
+      markSourceLoaded(source);
     };
 
     const refreshDashboard = () => {
@@ -229,8 +236,8 @@ export default function AdminDashboardPage() {
         };
       });
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('membres');
+    }, (error) => markSourceFailed('membres', error));
 
     const unsubContributions = onSnapshotCached(collection(db, 'contributions'), (snapshot) => {
       contributionsRegulieres = snapshot.docs.map((document) => {
@@ -253,8 +260,8 @@ export default function AdminDashboardPage() {
         };
       });
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('contributions');
+    }, (error) => markSourceFailed('contributions', error));
 
     const unsubContributionsSpeciales = onSnapshotCached(collection(db, 'contributions_speciales'), (snapshot) => {
       const specialContributions = snapshot.docs.map((document) => {
@@ -273,14 +280,14 @@ export default function AdminDashboardPage() {
       });
       contributionsSpeciales = specialContributions;
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('contributions spéciales');
+    }, (error) => markSourceFailed('contributions spéciales', error));
 
     const unsubDepenses = onSnapshotCached(collection(db, 'depenses'), (snapshot) => {
       depenses = snapshot.docs.map((document) => ({ montant: Number(document.data().montant) || 0 }));
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('dépenses');
+    }, (error) => markSourceFailed('dépenses', error));
 
     const unsubEmprunts = onSnapshotCached(collection(db, 'emprunts'), (snapshot) => {
       emprunts = snapshot.docs.map((document) => {
@@ -298,20 +305,20 @@ export default function AdminDashboardPage() {
         };
       });
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('emprunts');
+    }, (error) => markSourceFailed('emprunts', error));
 
     const unsubPaiementsEmprunts = onSnapshotCached(collection(db, 'paiements_emprunts'), (snapshot) => {
       paiementsEmprunts = snapshot.docs.map((document) => ({ montantVerse: Number(document.data().montantVerse) || 0 }));
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('remboursements d’emprunts');
+    }, (error) => markSourceFailed('remboursements d’emprunts', error));
 
     const unsubPaiementsPenalites = onSnapshotCached(collection(db, 'paiements_penalites'), (snapshot) => {
       paiementsPenalites = snapshot.docs.map((document) => ({ montantVerse: Number(document.data().montantVerse) || 0 }));
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('paiements de pénalités');
+    }, (error) => markSourceFailed('paiements de pénalités', error));
 
     const unsubPenalites = onSnapshotCached(collection(db, 'penalites'), (snapshot) => {
       penalites = snapshot.docs.map((document) => {
@@ -322,8 +329,8 @@ export default function AdminDashboardPage() {
         };
       });
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('pénalités');
+    }, (error) => markSourceFailed('pénalités', error));
 
     const unsubConfig = onSnapshot(doc(db, 'settings', 'caisse_config'), (snapshot) => {
       if (snapshot.exists()) {
@@ -335,10 +342,16 @@ export default function AdminDashboardPage() {
         moisSpecialActifDepuis = data.moisSpecialActif === true && typeof data.moisSpecialActifDepuis === 'string'
           ? data.moisSpecialActifDepuis
           : '';
+      } else {
+        dateDebut = DATE_DEBUT_CAISSE_PAR_DEFAUT;
+        cotisationMensuelle = 5000;
+        cotisationMoisSpecial = 10000;
+        moisSpecial = '';
+        moisSpecialActifDepuis = '';
       }
       refreshDashboard();
-      markSourceLoaded();
-    });
+      markSourceLoaded('paramètres');
+    }, (error) => markSourceFailed('paramètres', error));
 
     return () => {
       unsubMembres();
@@ -381,6 +394,11 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="space-y-6 pb-2">
+      {loadErrors.length > 0 && (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          Certaines données n’ont pas pu être synchronisées ({loadErrors.join(', ')}). Les totaux affichés peuvent être incomplets.
+        </div>
+      )}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Tableau de bord</h1>

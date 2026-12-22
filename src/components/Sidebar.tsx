@@ -51,7 +51,11 @@ export default function Sidebar({ isOpen = false, onClose }: SidebarProps) {
         } else {
           setLogoCaisse(null);
         }
+      } else {
+        setLogoCaisse(null);
       }
+    }, (error) => {
+      console.error('Erreur de synchronisation du logo de la caisse :', error);
     });
     return () => unsub();
   }, []);

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { HandCoins, PlusCircle, Clock, Edit, Banknote, History, LoaderCircle } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Emprunt, Membre } from '@/src/types';
 import DataTable, { Column } from '@/src/components/ui/DataTable';
 import AddEmpruntModal from '@/src/components/modals/AddEmpruntModal';
@@ -12,6 +13,7 @@ import Toast from '@/src/components/ui/Toast';
 
 // Import Firestore
 import { collection, onSnapshot, addDoc, updateDoc, doc, getDocs, query, where } from 'firebase/firestore';
+import type { DocumentData, QuerySnapshot } from 'firebase/firestore';
 import { db } from '@/src/lib/firebase';
 import { onSnapshotCached } from '@/src/lib/firestore-cache';
 import { addNotification } from '@/src/services/dbService';
@@ -39,6 +41,22 @@ const formatDatePaiement = (value: string): string => {
     : date.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 };
 
+const mapPaymentHistory = (
+  snapshot: QuerySnapshot<DocumentData>,
+  emprunt: Emprunt
+): PaiementEmprunt[] => snapshot.docs.map((paymentDoc) => {
+  const data = paymentDoc.data();
+  return {
+    id: paymentDoc.id,
+    empruntId: data.empruntId || emprunt.id,
+    membreId: data.membreId || emprunt.membreId,
+    nomMembre: data.nomMembre || emprunt.nomMembre,
+    montantVerse: Number(data.montantVerse) || 0,
+    modePaiement: data.modePaiement || 'Non précisé',
+    datePaiement: typeof data.datePaiement === 'string' ? data.datePaiement : '',
+  };
+}).sort((a, b) => Date.parse(b.datePaiement) - Date.parse(a.datePaiement));
+
 const estDansDelaiModification = (emprunt: Emprunt, maintenant: number): boolean => {
   const dateCreation = Date.parse(emprunt.createdAt || emprunt.dateEmprunt);
   const delaiDepuisCreation = maintenant - dateCreation;
@@ -53,17 +71,28 @@ export default function EmpruntsPage() {
   const [configLoaded, setConfigLoaded] = useState(false);
   const [isCaisseConfigured, setIsCaisseConfigured] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [isPaying, setIsPaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
+  const queryClient = useQueryClient();
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isPayOpen, setIsPayOpen] = useState(false);
   const [selectedEmprunt, setSelectedEmprunt] = useState<Emprunt | null>(null);
   const [historyEmprunt, setHistoryEmprunt] = useState<Emprunt | null>(null);
-  const [paiementsEmprunt, setPaiementsEmprunt] = useState<PaiementEmprunt[]>([]);
-  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState('');
+  const paymentHistoryQuery = useQuery({
+    queryKey: ['emprunts', 'payment-history', historyEmprunt?.id ?? null],
+    enabled: Boolean(historyEmprunt?.id),
+    staleTime: 0,
+    queryFn: async () => {
+      if (!historyEmprunt) throw new Error('Aucun emprunt n’est sélectionné.');
+      const paymentsQuery = query(
+        collection(db, 'paiements_emprunts'),
+        where('empruntId', '==', historyEmprunt.id)
+      );
+      const snapshot = await getDocs(paymentsQuery);
+      return mapPaymentHistory(snapshot, historyEmprunt);
+    },
+  });
 
   // État Toast pour les notifications
   const [toast, setToast] = useState<{
@@ -78,7 +107,64 @@ export default function EmpruntsPage() {
     }, 5000);
   }, []);
 
+  useEffect(() => {
+    if (!historyEmprunt) return;
+
+    const historyQuery = query(
+      collection(db, 'paiements_emprunts'),
+      where('empruntId', '==', historyEmprunt.id)
+    );
+    return onSnapshot(
+      historyQuery,
+      (snapshot) => {
+        queryClient.setQueryData(
+          ['emprunts', 'payment-history', historyEmprunt.id],
+          mapPaymentHistory(snapshot, historyEmprunt)
+        );
+      },
+      (error) => {
+        console.error('Erreur de synchronisation de l’historique des remboursements :', error);
+        showToast('error', 'Impossible de synchroniser l’historique des remboursements.');
+      }
+    );
+  }, [historyEmprunt, queryClient, showToast]);
+
   const canCreateLoans = configLoaded && isCaisseConfigured && paliers.length > 0;
+
+  const payEmpruntMutation = useMutation({
+    mutationFn: ({
+      empruntId,
+      montantVerse,
+      modePaiement,
+    }: {
+      empruntId: string;
+      montantVerse: number;
+      modePaiement: string;
+    }) => enregistrerPaiementEmprunt(empruntId, montantVerse, modePaiement),
+    onSuccess: async (paiement, variables) => {
+      showToast('success', `Paiement de ${variables.montantVerse.toLocaleString('fr-FR')} FC enregistré pour ${paiement.nomMembre}.`);
+      setIsPayOpen(false);
+      await queryClient.invalidateQueries({
+        queryKey: ['emprunts', 'payment-history', variables.empruntId],
+        exact: true,
+      });
+      try {
+        await addNotification({
+          membreId: 'TOUS',
+          titre: 'Remboursement d’emprunt enregistré',
+          message: `${paiement.nomMembre} a remboursé ${variables.montantVerse.toLocaleString('fr-FR')} FC (${variables.modePaiement}).`,
+          type: 'succes',
+        });
+      } catch (notificationError) {
+        console.error('Erreur lors de la notification du remboursement :', notificationError);
+        showToast('error', 'Paiement enregistré, mais la notification n’a pas pu être envoyée.');
+      }
+    },
+    onError: (error) => {
+      console.error('Erreur lors de l’enregistrement du remboursement :', error);
+      showToast('error', error instanceof Error ? error.message : 'Impossible d’enregistrer le remboursement.');
+    },
+  });
 
   useEffect(() => {
     const unsubscribe = onSnapshot(doc(db, 'settings', 'caisse_config'), (snapshot) => {
@@ -131,10 +217,13 @@ export default function EmpruntsPage() {
         } as Membre;
       });
       setMembres(membresList);
+    }, (error) => {
+      console.error('Erreur de synchronisation des membres pour les emprunts :', error);
+      showToast('error', 'Impossible de synchroniser les membres.');
     });
 
     return () => unsubMembres();
-  }, []);
+  }, [showToast]);
 
   // 2. ÉCOUTER LES EMPRUNTS DEPUIS FIRESTORE EN TEMPS RÉEL
   useEffect(() => {
@@ -170,10 +259,14 @@ export default function EmpruntsPage() {
 
       setEmprunts(empruntsList);
       setIsLoading(false);
+    }, (error) => {
+      console.error('Erreur de synchronisation des emprunts :', error);
+      setIsLoading(false);
+      showToast('error', 'Impossible de synchroniser les emprunts.');
     });
 
     return () => unsubEmprunts();
-  }, []);
+  }, [showToast]);
 
   // 3. AJOUTER UN EMPRUNT DANS FIRESTORE
   const handleAddEmprunt = async (data: {
@@ -296,60 +389,14 @@ export default function EmpruntsPage() {
     }
   };
 
-  const handlePayEmprunt = async (empruntId: string, montantVerse: number, modePaiement: string) => {
-    setIsPaying(true);
-    try {
-      const paiement = await enregistrerPaiementEmprunt(empruntId, montantVerse, modePaiement);
-      showToast('success', `Paiement de ${montantVerse.toLocaleString('fr-FR')} FC enregistré pour ${paiement.nomMembre}.`);
-      setIsPayOpen(false);
-      try {
-        await addNotification({
-          membreId: 'TOUS',
-          titre: 'Remboursement d’emprunt enregistré',
-          message: `${paiement.nomMembre} a remboursé ${montantVerse.toLocaleString('fr-FR')} FC (${modePaiement}).`,
-          type: 'succes',
-        });
-      } catch (notificationError) {
-        console.error('Erreur lors de la notification du remboursement :', notificationError);
-        showToast('error', 'Paiement enregistré, mais la notification n’a pas pu être envoyée.');
-      }
-    } catch (error) {
-      console.error('Erreur lors de l’enregistrement du remboursement :', error);
-      showToast('error', error instanceof Error ? error.message : 'Impossible d’enregistrer le remboursement.');
-    } finally {
-      setIsPaying(false);
-    }
-  };
+  const handlePayEmprunt = (empruntId: string, montantVerse: number, modePaiement: string) =>
+    payEmpruntMutation.mutateAsync({ empruntId, montantVerse, modePaiement }).then(
+      () => undefined,
+      () => undefined
+    );
 
-  const openPaymentHistory = async (emprunt: Emprunt) => {
+  const openPaymentHistory = (emprunt: Emprunt) => {
     setHistoryEmprunt(emprunt);
-    setPaiementsEmprunt([]);
-    setHistoryError('');
-    setIsHistoryLoading(true);
-    try {
-      const paymentsQuery = query(
-        collection(db, 'paiements_emprunts'),
-        where('empruntId', '==', emprunt.id)
-      );
-      const snapshot = await getDocs(paymentsQuery);
-      setPaiementsEmprunt(snapshot.docs.map((paymentDoc) => {
-        const data = paymentDoc.data();
-        return {
-          id: paymentDoc.id,
-          empruntId: data.empruntId || emprunt.id,
-          membreId: data.membreId || emprunt.membreId,
-          nomMembre: data.nomMembre || emprunt.nomMembre,
-          montantVerse: Number(data.montantVerse) || 0,
-          modePaiement: data.modePaiement || 'Non précisé',
-          datePaiement: typeof data.datePaiement === 'string' ? data.datePaiement : '',
-        };
-      }).sort((a, b) => Date.parse(b.datePaiement) - Date.parse(a.datePaiement)));
-    } catch (error) {
-      console.error('Erreur lors du chargement de l’historique des remboursements :', error);
-      setHistoryError('Impossible de charger l’historique des paiements.');
-    } finally {
-      setIsHistoryLoading(false);
-    }
   };
 
   const openEditModal = (emprunt: Emprunt) => {
@@ -500,7 +547,8 @@ export default function EmpruntsPage() {
         <div role="alert" className="flex min-w-0 flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
           <p className="min-w-0 break-words">
             {!configLoaded
-              ? 'Chargement des paramètres de la caisse…'
+              ? ''
+              // ? 'Chargement des paramètres de la caisse…'
               : !isCaisseConfigured
                 ? 'La caisse n’est pas configurée. Enregistrez ses paramètres avant tout nouvel emprunt.'
                 : 'Aucun palier de pourcentage n’est configuré. Ajoutez-en un dans les paramètres pour autoriser les emprunts.'}
@@ -542,7 +590,7 @@ export default function EmpruntsPage() {
             <button
               onClick={() => setIsPayOpen(true)}
               disabled={emprunts.every((emprunt) => (emprunt.montantRestant ?? emprunt.montantTotalARembourser) <= 0)}
-              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 shadow-sm transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-800"
+              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl bg-blue-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 sm:px-4"
             >
               <Banknote size={18} /> Payer
             </button>
@@ -555,7 +603,7 @@ export default function EmpruntsPage() {
       ) : (
         <>
       {/* Cartes KPI redessinées (plus compactes et épurées) */}
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-2">
         <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Créances en cours</span>
@@ -615,48 +663,54 @@ export default function EmpruntsPage() {
         isOpen={isPayOpen}
         onClose={() => setIsPayOpen(false)}
         emprunts={emprunts}
-        isSubmitting={isPaying}
+        isSubmitting={payEmpruntMutation.isPending}
         onSubmit={handlePayEmprunt}
       />
       <Modal
         isOpen={Boolean(historyEmprunt)}
-        onClose={() => {
-          setHistoryEmprunt(null);
-          setHistoryError('');
-        }}
+        onClose={() => setHistoryEmprunt(null)}
         title="Historique des remboursements"
         subtitle={historyEmprunt ? `Paiements effectués pour l’emprunt de ${historyEmprunt.nomMembre}.` : undefined}
         maxWidth="2xl"
       >
-        {isHistoryLoading ? (
+        {paymentHistoryQuery.isPending ? (
           <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
             <LoaderCircle size={18} className="animate-spin" /> Chargement de l’historique…
           </div>
-        ) : historyError ? (
-          <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{historyError}</p>
-        ) : paiementsEmprunt.length === 0 ? (
+        ) : paymentHistoryQuery.isError && !paymentHistoryQuery.data ? (
+          <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">
+            Impossible de charger l’historique des paiements. Réessayez en fermant puis en rouvrant la fenêtre.
+          </p>
+        ) : !paymentHistoryQuery.data?.length ? (
           <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">Aucun remboursement n’a encore été enregistré pour cet emprunt.</p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
-            <table className="w-full min-w-[560px] border-collapse text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Date du paiement</th>
-                  <th className="px-4 py-3 font-semibold">Montant versé</th>
-                  <th className="px-4 py-3 font-semibold">Mode de paiement</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {paiementsEmprunt.map((paiement) => (
-                  <tr key={paiement.id}>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300">{formatDatePaiement(paiement.datePaiement)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900 dark:text-white">{paiement.montantVerse.toLocaleString('fr-FR')} FC</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300">{paiement.modePaiement}</td>
+          <>
+            {paymentHistoryQuery.isError && (
+              <p role="alert" className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                L’actualisation a échoué ; les données précédemment chargées sont affichées.
+              </p>
+            )}
+            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+              <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Date du paiement</th>
+                    <th className="px-4 py-3 font-semibold">Montant versé</th>
+                    <th className="px-4 py-3 font-semibold">Mode de paiement</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {paymentHistoryQuery.data?.map((paiement) => (
+                    <tr key={paiement.id}>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300">{formatDatePaiement(paiement.datePaiement)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900 dark:text-white">{paiement.montantVerse.toLocaleString('fr-FR')} FC</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300">{paiement.modePaiement}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Modal>
     </div>

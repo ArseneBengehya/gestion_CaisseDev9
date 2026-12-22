@@ -88,10 +88,10 @@ export default function SpecialMonthSection({
         <PageSkeleton layout="cards-table" cards={2} columns={5} rows={5} />
       ) : (
         <>
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-2">
         <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Total mois spéciaux versés</span>
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Total versés</span>
             <div className="shrink-0 rounded-lg bg-slate-100 p-2 text-slate-700 dark:bg-slate-800 dark:text-slate-300"><PiggyBank size={18} /></div>
           </div>
           <p className="mt-2 break-words text-lg font-extrabold tabular-nums sm:text-xl">

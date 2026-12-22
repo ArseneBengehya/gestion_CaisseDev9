@@ -56,7 +56,9 @@ export default function MembreLayout({
 
   useEffect(() => {
     return onSnapshot(doc(db, "settings", "caisse_config"), (snapshot) => {
-      if (snapshot.exists()) setCaisseLogo(snapshot.data().caisseLogo || "");
+      setCaisseLogo(snapshot.exists() ? snapshot.data().caisseLogo || "" : "");
+    }, (error) => {
+      console.error("Erreur lors de la synchronisation du logo de la caisse :", error);
     });
   }, []);
 
@@ -134,6 +136,8 @@ export default function MembreLayout({
       });
       notifsList.sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
       setNotifications(notifsList);
+    }, (error) => {
+      console.error("Erreur lors de la synchronisation des notifications :", error);
     });
 
     return () => {

@@ -5,6 +5,7 @@ import "./globals.css"; // Importation des styles globaux
 import { ColorSchemeScript, MantineProvider } from "@mantine/core";
 import { NotificationProvider } from "../context/NotificationContext";
 import PwaRuntime from "../components/PwaRuntime";
+import QueryProvider from "../components/QueryProvider";
 
 const interSans = Inter({
   variable: "--font-inter-sans",
@@ -35,10 +36,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-full flex flex-col">
         <MantineProvider defaultColorScheme="auto">
-          <NotificationProvider>
-            <PwaRuntime />
-            {children}
-          </NotificationProvider>
+          <QueryProvider>
+            <NotificationProvider>
+              <PwaRuntime />
+              {children}
+            </NotificationProvider>
+          </QueryProvider>
         </MantineProvider>
       </body>
     </html>

@@ -107,6 +107,10 @@ export default function DepensesPage() {
 
       setDepenses(depensesData);
       setIsLoading(false);
+    }, (error) => {
+      console.error('Erreur de chargement des dépenses :', error);
+      setIsLoading(false);
+      showToast('error', 'Impossible de synchroniser les dépenses.');
     });
 
     return () => unsubDepenses();
@@ -284,10 +288,11 @@ export default function DepensesPage() {
       )}
 
       {!configLoaded || !isCaisseConfigured ? (
-        <div role="alert" className="flex min-w-0 flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
+        <div role="alert" className="flex min-w-0 flex-col gap-3 rounded-xl  p-4 text-sm text-amber-900  dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
           <p className="min-w-0 break-words">
             {!configLoaded
-              ? 'Chargement des paramètres de la caisse…'
+              ? ''
+              // ? 'Chargement des paramètres de la caisse…'
               : 'La caisse n’est pas encore configurée. Enregistrez ses paramètres avant toute nouvelle dépense.'}
           </p>
           {configLoaded && (
@@ -315,6 +320,7 @@ export default function DepensesPage() {
             disabled={!configLoaded || !isCaisseConfigured}
             title={!configLoaded
               ? 'Chargement des paramètres.'
+              // ? 'Chargement des paramètres.'
               : !isCaisseConfigured
                 ? 'Configurez d’abord la caisse dans les paramètres.'
                 : undefined}
@@ -331,7 +337,7 @@ export default function DepensesPage() {
       ) : (
         <>
       {/* Cartes KPI redessinées (compatibles et épurées) */}
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-2">
         <div className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Total Sorties</span>

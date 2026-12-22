@@ -18,6 +18,11 @@ export default function ReglesCaissePage() {
     const unsubscribe = onSnapshot(doc(db, "settings", "caisse_config"), (snapshot) => {
       if (!snapshot.exists()) {
         setRegles([]);
+        setParametres({
+          cotisationMensuelle: 5000,
+          cotisationMoisSpecial: 10000,
+          dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT,
+        });
         setIsLoading(false);
         return;
       }

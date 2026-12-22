@@ -93,6 +93,7 @@ export default function TransactionsPage() {
     moisSpecialActifDepuis: "",
   });
   const [isLoading, setIsLoading] = useState(true);
+  const [configLoadError, setConfigLoadError] = useState(false);
   const [isPenaltiesLoading, setIsPenaltiesLoading] = useState(true);
   const [penaltiesLoadError, setPenaltiesLoadError] = useState(false);
   const [isLoanPaymentsLoading, setIsLoanPaymentsLoading] = useState(true);
@@ -155,6 +156,9 @@ export default function TransactionsPage() {
             : "",
         });
       }
+    }, (error) => {
+      console.error("Erreur lors de la synchronisation des paramètres de cotisation :", error);
+      setConfigLoadError(true);
     });
 
     const contributionsQuery = query(
@@ -465,6 +469,11 @@ export default function TransactionsPage() {
 
   return (
     <div className="space-y-8 pb-6">
+      {configLoadError && (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          Les paramètres de la caisse n’ont pas pu être synchronisés. Les montants calculés peuvent être incomplets.
+        </div>
+      )}
       <div className="flex w-fit max-w-full rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
         <button
           type="button"

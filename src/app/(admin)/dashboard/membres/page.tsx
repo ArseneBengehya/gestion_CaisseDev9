@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { UserPlus, CheckCircle, AlertCircle, Shield } from 'lucide-react';
 import { createUserWithEmailAndPassword, deleteUser, type User } from 'firebase/auth';
+import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 
 // Importation de notre base de données Firestore
 import {
@@ -36,6 +37,17 @@ import { envoyerEmailCaisse } from '@/src/lib/email';
 
 const PAGE_SIZE = 50;
 
+type AdditionalMembersPage = {
+  members: Membre[];
+  nextCursor: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+};
+
+type AdditionalMembersPages = InfiniteData<
+  AdditionalMembersPage,
+  QueryDocumentSnapshot<DocumentData> | null
+>;
+
 const mapMembre = (docSnap: QueryDocumentSnapshot<DocumentData>): Membre => {
   const data = docSnap.data();
   return {
@@ -64,12 +76,45 @@ const membresSansDoublons = (membres: Membre[]): Membre[] =>
   Array.from(new Map(membres.map((membre) => [membre.id, membre])).values());
 
 export default function MembresPage() {
-  const [membres, setMembres] = useState<Membre[]>([]);
+  const [membresPremierePage, setMembresPremierePage] = useState<Membre[]>([]);
+  const [membresAjoutesLocalement, setMembresAjoutesLocalement] = useState<Membre[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasMoreMembers, setHasMoreMembers] = useState(false);
-  const [isLoadingMoreMembers, setIsLoadingMoreMembers] = useState(false);
-  const memberCursor = React.useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
-  const memberCursorId = React.useRef('');
+  const [firstPageCursor, setFirstPageCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const queryClient = useQueryClient();
+  const memberPages = useInfiniteQuery({
+    queryKey: ['admin', 'members', 'additional-pages', firstPageCursor?.id ?? null],
+    initialPageParam: firstPageCursor,
+    enabled: false,
+    queryFn: async ({ pageParam }) => {
+      if (!pageParam) {
+        throw new Error('La première page des membres doit être chargée avant de continuer.');
+      }
+      const nextPage = await getDocs(query(
+        collection(db, 'membres'),
+        orderBy(documentId()),
+        startAfter(pageParam),
+        limit(PAGE_SIZE)
+      ));
+      const lastDocument = nextPage.docs[nextPage.docs.length - 1] || null;
+      return {
+        members: nextPage.docs.map(mapMembre),
+        nextCursor: lastDocument,
+        hasMore: nextPage.docs.length === PAGE_SIZE,
+      };
+    },
+    getNextPageParam: (lastPage) => lastPage.hasMore ? lastPage.nextCursor : undefined,
+  });
+  const memberPageParams = memberPages.data?.pageParams;
+  const refetchMemberPages = memberPages.refetch;
+  const membres = useMemo(
+    () => membresSansDoublons([
+      ...membresPremierePage,
+      ...membresAjoutesLocalement,
+      ...(memberPages.data?.pages.flatMap((page) => page.members) || []),
+    ]),
+    [membresPremierePage, membresAjoutesLocalement, memberPages.data]
+  );
 
   // État Toast
   const [toast, setToast] = useState<{
@@ -77,12 +122,12 @@ export default function MembresPage() {
     message: string;
   } | null>(null);
 
-  const showToast = (type: 'success' | 'error', message: string) => {
+  const showToast = useCallback((type: 'success' | 'error', message: string) => {
     setToast({ type, message });
     setTimeout(() => {
       setToast(null);
     }, 5000);
-  };
+  }, []);
 
   // Modals
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -105,16 +150,11 @@ export default function MembresPage() {
         const membresData = snapshot.docs.map(mapMembre);
         const firstPageIds = new Set(membresData.map((membre) => membre.id));
 
-        setMembres((current) => membresSansDoublons([
-          ...membresData,
-          ...current.filter((membre) => !firstPageIds.has(membre.id)),
-        ]));
+        setMembresPremierePage(membresData);
+        setMembresAjoutesLocalement((current) => current.filter((membre) => !firstPageIds.has(membre.id)));
         const firstPageCursor = snapshot.docs[snapshot.docs.length - 1] || null;
-        if (firstPageCursor && firstPageCursor.id >= memberCursorId.current) {
-          memberCursor.current = firstPageCursor;
-          memberCursorId.current = firstPageCursor.id;
-        }
-        setHasMoreMembers((current) => current || snapshot.docs.length === PAGE_SIZE);
+        setFirstPageCursor(firstPageCursor);
+        setHasMoreMembers(snapshot.docs.length === PAGE_SIZE);
         setIsLoading(false);
       },
       (error) => {
@@ -125,32 +165,73 @@ export default function MembresPage() {
     );
 
     return () => unsubscribe();
-  }, []);
+  }, [showToast]);
 
-  const handleLoadMoreMembers = async () => {
-    if (!memberCursor.current || isLoadingMoreMembers || !hasMoreMembers) return;
-    setIsLoadingMoreMembers(true);
-    try {
-      const nextPage = await getDocs(query(
+  useEffect(() => {
+    if (!firstPageCursor || !memberPageParams) return;
+
+    const queryKey = ['admin', 'members', 'additional-pages', firstPageCursor.id] as const;
+    const unsubscribePages = memberPageParams.map((pageParam, pageIndex) => {
+      if (!pageParam) return () => undefined;
+
+      const pageQuery = query(
         collection(db, 'membres'),
         orderBy(documentId()),
-        startAfter(memberCursor.current),
+        startAfter(pageParam),
         limit(PAGE_SIZE)
-      ));
-      const nextMembers = nextPage.docs.map(mapMembre);
-      setMembres((current) => membresSansDoublons([...current, ...nextMembers]));
-      memberCursor.current = nextPage.docs.length
-        ? nextPage.docs[nextPage.docs.length - 1]
-        : memberCursor.current;
-      if (memberCursor.current) memberCursorId.current = memberCursor.current.id;
-      setHasMoreMembers(nextPage.docs.length === PAGE_SIZE);
-    } catch (error) {
-      console.error('Erreur lors du chargement de membres supplémentaires :', error);
-      showToast('error', 'Impossible de charger la page suivante des membres.');
-    } finally {
-      setIsLoadingMoreMembers(false);
-    }
+      );
+
+      return onSnapshotCached(
+        pageQuery,
+        (snapshot) => {
+          const documents = snapshot.docs;
+          const nextCursor = documents[documents.length - 1] || null;
+          let pageBoundaryChanged = false;
+
+          queryClient.setQueryData<AdditionalMembersPages>(queryKey, (current) => {
+            if (!current?.pages[pageIndex]) return current;
+            const previousPage = current.pages[pageIndex];
+            const hasMore = documents.length === PAGE_SIZE;
+            pageBoundaryChanged =
+              previousPage.nextCursor?.id !== nextCursor?.id ||
+              previousPage.hasMore !== hasMore;
+
+            const pages = [...current.pages];
+            pages[pageIndex] = {
+              members: documents.map(mapMembre),
+              nextCursor,
+              hasMore,
+            };
+            return { ...current, pages };
+          });
+
+          if (pageBoundaryChanged && pageIndex < memberPageParams.length - 1) {
+            void refetchMemberPages().catch((error: unknown) => {
+              console.error('Erreur lors de l’actualisation des pages de membres :', error);
+              showToast('error', 'Impossible d’actualiser les pages supplémentaires des membres.');
+            });
+          }
+        },
+        (error) => {
+          console.error('Erreur de synchronisation des pages de membres :', error);
+          showToast('error', 'Impossible de synchroniser les pages supplémentaires des membres.');
+        }
+      );
+    });
+
+    return () => unsubscribePages.forEach((unsubscribe) => unsubscribe());
+  }, [firstPageCursor, memberPageParams, queryClient, refetchMemberPages, showToast]);
+
+  const handleLoadMoreMembers = async () => {
+    if (!firstPageCursor || !hasMoreMembers || memberPages.isFetchingNextPage) return;
+    await memberPages.fetchNextPage();
   };
+
+  useEffect(() => {
+    if (!memberPages.isFetchNextPageError) return;
+    console.error('Erreur lors du chargement de membres supplémentaires :', memberPages.error);
+    showToast('error', 'Impossible de charger la page suivante des membres.');
+  }, [memberPages.isFetchNextPageError, memberPages.error, showToast]);
 
   // 2. AJOUTER UN MEMBRE AVEC VÉRIFICATION DES DOUBLONS (Téléphone / Email)
   const handleAddMembre = async (data: {
@@ -271,7 +352,7 @@ export default function MembresPage() {
         throw firestoreError;
       }
 
-      setMembres((current) => membresSansDoublons([
+      setMembresAjoutesLocalement((current) => membresSansDoublons([
         { ...nouveauMembre, id: membreRef.id } as Membre,
         ...current,
       ]));
@@ -373,17 +454,48 @@ export default function MembresPage() {
     }
   };
 
-  // 4. SUPPRIMER UN MEMBRE
+  const invalidateMemberPages = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['admin', 'members', 'additional-pages'] });
+    if (memberPages.data) await memberPages.refetch();
+  };
+
+  const addMembreMutation = useMutation({
+    mutationFn: handleAddMembre,
+    onSuccess: invalidateMemberPages,
+  });
+
+  const editMembreMutation = useMutation({
+    mutationFn: handleEditMembre,
+    onSuccess: async (_result, membreModifie) => {
+      setMembresAjoutesLocalement((current) => current.map((membre) =>
+        membre.id === membreModifie.id ? { ...membre, ...membreModifie } : membre
+      ));
+      await invalidateMemberPages();
+    },
+  });
+
+  const deleteMembreMutation = useMutation({
+    mutationFn: async (membreId: string) => {
+      try {
+        await deleteDoc(doc(db, 'membres', membreId));
+        return membreId;
+      } catch (error) {
+        console.error('Erreur lors de la suppression :', error);
+        showToast('error', 'Impossible de supprimer ce membre.');
+        throw error;
+      }
+    },
+    onSuccess: async (membreId) => {
+      setMembresAjoutesLocalement((current) => current.filter((membre) => membre.id !== membreId));
+      setMemberToDelete(null);
+      showToast('success', 'Membre supprimé avec succès.');
+      await invalidateMemberPages();
+    },
+  });
+
   const confirmDeleteMembre = async () => {
     if (!memberToDelete) return;
-    try {
-      await deleteDoc(doc(db, 'membres', memberToDelete.id));
-      showToast('success', 'Membre supprimé avec succès.');
-    } catch (error) {
-      console.error('Erreur lors de la suppression :', error);
-      showToast('error', 'Impossible de supprimer ce membre.');
-      throw error;
-    }
+    await deleteMembreMutation.mutateAsync(memberToDelete.id);
   };
 
   // Configuration des colonnes du tableau
@@ -515,8 +627,8 @@ export default function MembresPage() {
             setIsEditOpen(true);
           }}
           onDelete={(item) => setMemberToDelete(item)}
-          hasMore={hasMoreMembers}
-          isLoadingMore={isLoadingMoreMembers}
+          hasMore={hasMoreMembers && (!memberPages.data || memberPages.hasNextPage)}
+          isLoadingMore={memberPages.isFetchingNextPage}
           onLoadMore={handleLoadMoreMembers}
         />
       )}
@@ -534,13 +646,13 @@ export default function MembresPage() {
       <AddMembreModal
         isOpen={isAddOpen}
         onClose={() => setIsAddOpen(false)}
-        onSubmit={handleAddMembre}
+        onSubmit={(data) => addMembreMutation.mutateAsync(data)}
       />
       <EditMembreModal
         isOpen={isEditOpen}
         onClose={() => setIsEditOpen(false)}
         membre={selectedMembre}
-        onSubmit={handleEditMembre}
+        onSubmit={(membre) => editMembreMutation.mutateAsync(membre)}
       />
       <ViewMembreModal
         isOpen={isViewOpen}

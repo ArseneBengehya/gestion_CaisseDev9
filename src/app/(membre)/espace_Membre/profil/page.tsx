@@ -67,6 +67,7 @@ export default function ProfilPage() {
   const [photoPreview, setPhotoPreview] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [profileSyncError, setProfileSyncError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -90,6 +91,14 @@ export default function ProfilPage() {
             ? data.moisSpecialActifDepuis
             : "",
         });
+      } else {
+        setConfig({
+          dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT,
+          cotisationMensuelle: 5000,
+          cotisationMoisSpecial: 10000,
+          moisSpecial: "",
+          moisSpecialActifDepuis: "",
+        });
       }
       markFinancialSourceLoaded("config");
     }, (error) => {
@@ -110,7 +119,12 @@ export default function ProfilPage() {
       if (dataMembre) {
         setMembre(dataMembre);
         unsubscribers.push(onSnapshot(doc(db, "membres", dataMembre.id), (snapshot) => {
-          if (snapshot.exists()) setMembre({ id: snapshot.id, ...snapshot.data() } as Membre);
+          if (snapshot.exists()) {
+            setMembre({ id: snapshot.id, ...snapshot.data() } as Membre);
+          }
+        }, (error) => {
+          console.error("Erreur lors de la synchronisation du profil membre :", error);
+          setProfileSyncError("Impossible de synchroniser les informations du profil.");
         }));
         unsubscribers.push(onSnapshotCached(query(collection(db, "contributions"), where("membreId", "==", dataMembre.id)), (snapshot) => {
           setContributions(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Contribution)));
@@ -349,6 +363,11 @@ export default function ProfilPage() {
 
   return (
     <div className="max-w-6xl space-y-8 pb-6">
+      {profileSyncError && (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          {profileSyncError}
+        </div>
+      )}
       {/* En-tête */}
       <div className="flex items-start justify-between gap-4">
         <div>

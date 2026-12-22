@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
+import { collection, doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { onSnapshotCached } from "@/src/lib/firestore-cache";
 import {
@@ -76,6 +76,7 @@ interface MovementRow {
 
 export default function EspaceMembrePage() {
   const [loading, setLoading] = useState(true);
+  const [hasMemberLoadError, setHasMemberLoadError] = useState(false);
   const [isCaisseSummaryLoading, setIsCaisseSummaryLoading] = useState(true);
   const [hasCaisseSummaryError, setHasCaisseSummaryError] = useState(false);
   const [name, setName] = useState("Membre");
@@ -281,16 +282,19 @@ export default function EspaceMembrePage() {
       markSummarySourceLoaded("paiements-penalites");
     }));
 
-    getDoc(doc(db, "membres", session.id)).then((snapshot) => {
+    unsubscribers.push(onSnapshot(doc(db, "membres", session.id), (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.data();
         setName(data.nomComplet || `${data.prenom || ""} ${data.nom || ""}`.trim() || "Membre");
+      } else {
+        setHasMemberLoadError(true);
       }
       setLoading(false);
-    }).catch((error) => {
+    }, (error) => {
       console.error("Erreur lors du chargement du membre :", error);
+      setHasMemberLoadError(true);
       setLoading(false);
-    });
+    }));
 
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
   }, []);
@@ -340,6 +344,11 @@ export default function EspaceMembrePage() {
 
   return (
     <div className="space-y-8 pb-2">
+      {hasMemberLoadError && (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          Les informations de votre profil n’ont pas pu être synchronisées.
+        </div>
+      )}
       {/* En-tête du Dashboard Membre */}
       <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
         <div>

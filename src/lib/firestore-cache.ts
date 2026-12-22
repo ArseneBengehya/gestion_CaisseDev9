@@ -60,6 +60,7 @@ export function onSnapshotCached(
       },
       (snapshotError) => {
         cachedQuery!.unsubscribe = null;
+        cachedQuery!.snapshot = null;
         cachedQuery!.subscribers.forEach((currentSubscriber) => currentSubscriber.error?.(snapshotError));
       }
     );

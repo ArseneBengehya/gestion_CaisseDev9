@@ -212,6 +212,9 @@ export default function ContributionsPage() {
       }) as Membre[];
 
       setMembres(membresData);
+    }, (error) => {
+      console.error('Erreur de chargement des membres :', error);
+      showToast('error', 'Impossible de synchroniser la liste des membres.');
     });
 
     return () => unsubMembres();
@@ -798,7 +801,8 @@ export default function ContributionsPage() {
         <div role="alert" className="flex min-w-0 flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 sm:flex-row sm:items-center sm:justify-between">
           <p className="min-w-0 break-words">
             {!configLoaded
-              ? 'Chargement des paramètres de la caisse…'
+              ? ''
+              // ? 'Chargement des paramètres de la caisse…'
               : 'La caisse n’est pas encore configurée. Enregistrez ses paramètres avant toute contribution.'}
           </p>
           {configLoaded && (

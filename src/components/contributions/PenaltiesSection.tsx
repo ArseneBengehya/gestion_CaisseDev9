@@ -147,7 +147,7 @@ export default function PenaltiesSection({
         <PageSkeleton layout="cards-table" cards={4} columns={7} rows={5} />
       ) : (
         <>
-          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {[
               { label: 'Pénalités enregistrées', value: totalDu, icon: ShieldAlert },
               { label: 'Pénalités payées', value: totalPaye, icon: CheckCircle },
