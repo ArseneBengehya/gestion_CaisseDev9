@@ -180,7 +180,7 @@ export default function LoginPage() {
           'Permissions Firestore insuffisantes. Vérifiez les règles sur "membres" et "settings".'
         );
       } else {
-        setErrorMessage('Erreur de connexion. Veuillez réessayer.');
+        setErrorMessage('Erreur de connexion. Veuillez réessayez.');
       }
     } finally {
       setIsLoading(false);
@@ -228,66 +228,111 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white">
-      <div className="mx-auto grid min-h-screen w-full max-w-7xl grid-cols-1 lg:grid-cols-[1fr_0.85fr]">
-        <section className="relative hidden overflow-hidden bg-slate-900 px-12 py-10 lg:flex lg:flex-col lg:justify-between">
-          <div className="absolute -left-24 top-1/3 h-80 w-80 rounded-full bg-emerald-400/10 blur-3xl" />
-          <Link href="/" className="relative inline-flex w-fit items-center gap-3 text-sm font-bold">
-            <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/10 text-emerald-200">
-              {logoCaisse ? <img src={logoCaisse} alt="" className="h-full w-full object-cover" /> : <Shield size={22} />}
-            </span>
-            CAISSE DEV9
+    <main className="relative min-h-screen bg-white text-slate-900 selection:bg-slate-900 selection:text-gray-950 dark:bg-[#09090B] dark:text-white dark:selection:bg-white dark:selection:text-zinc-950">
+      {/* Halos d'arrière-plan fluides coordonnés avec la page d'accueil */}
+      {/* <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute -left-40 -top-32 h-[30rem] w-[30rem] rounded-full bg-blue-200/40 blur-3xl dark:bg-white/[0.06]" />
+        <div className="absolute left-1/4 top-1/3 h-[26rem] w-[26rem] rounded-full bg-sky-200/40 blur-[120px] dark:bg-indigo-500/[0.08]" />
+        <div className="absolute -right-36 bottom-0 h-[30rem] w-[30rem] rounded-full bg-cyan-100/60 blur-[120px] dark:bg-emerald-500/[0.08]" />
+      </div> */} 
+
+      <div className="relative grid min-h-screen w-full grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+        {/* Colonne gauche : Identité visuelle */}
+        <section className="relative hidden min-h-screen flex-col overflow-hidden border-slate-200 bg-gradient-to-br  px-6 py-6 text-slate-900 lg:flex lg:border-r lg:px-12 lg:py-10 dark:border-white/[0.08] dark:from-white/[0.04] dark:via-[#09090B] dark:to-[#09090B] dark:text-white">
+          {/* Grille géométrique ultra-fine */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(15,23,42,0.035)_1px,transparent_1px),linear-gradient(to_bottom,rgba(15,23,42,0.035)_1px,transparent_1px)] bg-[size:3.5rem_3.5rem] [mask-image:radial-gradient(ellipse_75%_70%_at_50%_45%,#000_50%,transparent_100%)] dark:bg-[linear-gradient(to_right,rgba(255,255,255,0.025)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.025)_1px,transparent_1px)]"
+          />
+
+          <Link
+            href="/"
+            className="relative inline-flex w-fit items-center gap-2 rounded-xl border border-slate-200 bg-black px-3.5 py-2 text-sm font-semibold text-white shadow-sm backdrop-blur-md transition hover:border-black hover:bg-white hover:text-black dark:border-white/10 dark:bg-white/[0.04] dark:text-zinc-300 dark:hover:border-white/25 dark:hover:bg-white/[0.08] dark:hover:text-white shadow-sm"
+          >
+            <ArrowLeft size={15} /> Accueil
           </Link>
-          <div className="relative max-w-xl">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-200">Bienvenue</p>
-            <h1 className="mt-4 text-4xl font-black leading-tight xl:text-5xl">
-              Votre caisse, claire et accessible.
-            </h1>
-            <p className="mt-5 max-w-lg text-base leading-7 text-slate-300">
-              Connectez-vous pour suivre vos contributions, vos remboursements et les actualités de la caisse.
-            </p>
-            <div className="mt-8 flex items-center gap-2 text-sm font-semibold text-slate-300">
-              <Shield size={17} className="text-emerald-300" />
-              Accès adapté à votre rôle de membre ou d’administrateur
+
+          <div className="relative mx-auto flex w-full max-w-xl flex-col items-center justify-center py-28 text-center">
+            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-[1.7rem] border border-blue-200 bg-blue-100 text-blue-700 shadow-xl shadow-blue-950/10 backdrop-blur-xl sm:h-24 sm:w-24 dark:border-white/15 dark:bg-gradient-to-br dark:from-white/15 dark:to-white/[0.03] dark:text-emerald-300 dark:shadow-black/60">
+              {logoCaisse ? (
+                <img src={logoCaisse} alt="Logo Caisse Dev9" className="h-full w-full object-cover" />
+              ) : (
+                <Shield size={36} strokeWidth={1.5} />
+              )}
             </div>
+
+            <p className="mt-5 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/80 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.2em] text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-zinc-300">
+              Caisse Dev9
+            </p>
+
+            <h1 className="mt-4 bg-gradient-to-r text-gray-950 bg-clip-text text-2xl font-black leading-tight tracking-tight  sm:text-3xl xl:text-4xl dark:text-white">
+              Connectez-vous pour accéder à votre espace.
+            </h1>
+
+            <p className="mt-3 max-w-md text-sm leading-6 text-black sm:text-base sm:leading-7 dark:text-zinc-400">
+              Une gestion claire et un accès simple aux informations de votre caisse.
+            </p>
           </div>
-          <p className="relative text-xs text-slate-500">Gestion collective · Caisse Dev9</p>
+
+          <p className="relative hidden text-xs text-slate-500 lg:block dark:text-zinc-500 pt-17">Caisse Dev9 · Gestion collective</p>
         </section>
 
-        <section className="flex min-h-screen flex-col bg-slate-50 px-5 py-6 text-slate-900 dark:bg-slate-950 dark:text-white sm:px-8 lg:justify-center lg:px-12">
-          <Link href="/" className="inline-flex w-fit items-center gap-2 text-sm font-semibold text-slate-500 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
-            <ArrowLeft size={16} /> Accueil
-          </Link>
+        {/* Colonne droite : Formulaire de connexion */}
+        <section className="flex min-h-screen min-w-0 flex-col bg-white/90 px-4 pt-4 text-slate-900 backdrop-blur-sm sm:px-2 sm:pt-6 lg:justify-center lg:px-12 lg:pb-12 xl:px-1 dark:bg-[#09090B] dark:text-white">
+          <div className="mb-5 w-full lg:hidden">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-black px-3 py-2 text-xs font-semibold text-white transition hover:bg-gray-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
+            >
+              <ArrowLeft size={14} /> Accueil
+            </Link>
+            <Link href="/" className="mx-auto mt-4 flex w-fit flex-col items-center gap-2 text-center" aria-label="Caisse Dev9, accueil">
+              <span className="flex h-30 w-30 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-blue-700 shadow-sm dark:border-white/15 dark:bg-white/[0.08] dark:text-blue-200">
+                {logoCaisse ? (
+                  <img src={logoCaisse} alt="Logo Caisse Dev9" className="h-full w-full object-cover" />
+                ) : (
+                  <Shield size={34} />
+                )}
+              </span>
+              <span className="text-xs font-bold tracking-wide text-black dark:text-white">
+                CAISSE DEV9
+              </span>
+            </Link>
+          </div>
 
-          <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-10 lg:flex-none lg:py-0">
-            <div className="mb-8 lg:hidden">
-              <div className="mb-5 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-emerald-200">
-                {logoCaisse ? <img src={logoCaisse} alt="Logo Caisse Dev9" className="h-full w-full object-cover" /> : <Shield size={25} />}
-              </div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-300">Caisse Dev9</p>
-            </div>
-
-            <div className="mb-7">
-              <h2 className="text-3xl font-black tracking-tight">Ravi de vous revoir</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
+          <div className="mx-auto flex w-full max-w-md flex-1 flex-col py-3 sm:py-8 lg:flex-none lg:py-0">
+            <div className="mb-6 text-center lg:text-left">
+              <h2 className="text-3xl font-black tracking-tight text-black dark:text-white">Connexion</h2>
+              <p className="mt-2 text-sm leading-6 text-black dark:text-white">
                 Connectez-vous avec votre numéro de téléphone ou votre adresse e-mail.
               </p>
             </div>
 
-            <form onSubmit={handleLogin} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/5 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/20 sm:p-7">
+            <form
+              onSubmit={handleLogin}
+              className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-900/[0.06] backdrop-blur-xl sm:p-7 dark:border-white/[0.09] dark:bg-white/[0.05] dark:from-white/[0.16] dark:to-white/[0.02] dark:shadow-black/60"
+            >
               {errorMessage && (
-                <div role="alert" aria-live="polite" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">
+                <div
+                  role="alert"
+                  aria-live="polite"
+                  className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200"
+                >
                   {errorMessage}
                 </div>
               )}
               {resetMessage && (
-                <div role="status" aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200"
+                >
                   {resetMessage}
                 </div>
               )}
 
               <div>
-                <label htmlFor="login-identifier" className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                <label htmlFor="login-identifier" className="mb-2 block text-sm font-semibold text-black dark:text-zinc-200">
                   Téléphone ou adresse e-mail
                 </label>
                 <div className="relative">
@@ -299,24 +344,24 @@ export default function LoginPage() {
                     onChange={(event) => setIdentifiant(event.target.value)}
                     placeholder="nom@exemple.com ou +243..."
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    className="w-full rounded-xl border bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:black focus:border-gray-500 focus:ring-4 focus:ring-gray-500/10 dark:border-white/10 dark:bg-black dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-white/40 dark:focus:ring-white/10"
                   />
-                  <Phone size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <Phone size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-black dark:text-zinc-500" />
                 </div>
               </div>
 
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <label htmlFor="login-password" className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  <label htmlFor="login-password" className="text-sm font-semibold text-black dark:text-zinc-200">
                     Mot de passe
                   </label>
                   <button
                     type="button"
                     onClick={() => void handlePasswordReset()}
                     disabled={isSendingReset}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline disabled:cursor-wait disabled:opacity-60 dark:text-emerald-300"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-black transition hover:text-blue-900 hover:underline disabled:cursor-wait disabled:opacity-60 dark:text-zinc-300 dark:hover:text-white"
                   >
-                    {isSendingReset ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />}
+                    {isSendingReset ? <Loader2 size={13} className="animate-spin text-blue-600 dark:text-emerald-400" /> : <Mail size={13} className="text-black dark:text-emerald-400" />}
                     Mot de passe oublié ?
                   </button>
                 </div>
@@ -329,15 +374,15 @@ export default function LoginPage() {
                     onChange={(event) => setMotDePasse(event.target.value)}
                     placeholder="Saisissez votre mot de passe"
                     required
-                    className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-12 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                    className="w-full rounded-xl border bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:black focus:border-gray-500 focus:ring-4 focus:ring-gray-500/10 dark:border-white/40 dark:bg-black dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-white/40 dark:focus:ring-white/10"
                   />
-                  <Lock size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <Lock size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-black dark:text-zinc-500" />
                   <button
                     type="button"
                     onClick={() => setShowPassword((visible) => !visible)}
                     aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
                     title={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:text-slate-700 dark:hover:text-slate-200"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-white"
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
@@ -348,12 +393,21 @@ export default function LoginPage() {
                 type="submit"
                 disabled={isLoading}
                 title={isLoading ? 'Vérification de vos identifiants en cours.' : undefined}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-950 py-3.5 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 dark:bg-emerald-300 dark:text-slate-950 dark:hover:bg-emerald-200"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-black border border-black py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-950/10 transition duration-200 hover:bg-white hover:text-black hover:border-black focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/25 disabled:cursor-wait disabled:opacity-60 dark:bg-white dark:text-black dark:shadow-[0_0_25px_rgba(255,255,255,0.14)] dark:hover:bg-black dark:hover:text-white dark:hover:border-white/40 dark:hover:shadow-[0_0_32px_rgba(255,255,255,0.22)] dark:focus-visible:ring-white/30"
               >
-                {isLoading ? <><Loader2 size={18} className="animate-spin" /> Connexion en cours...</> : <>Se connecter <ArrowRight size={17} /></>}
+                {isLoading ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" /> Connexion en cours...
+                  </>
+                ) : (
+                  <>
+                    Se connecter <ArrowRight size={17} />
+                  </>
+                )}
               </button>
             </form>
-            <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
+
+            <p className="mt-6 text-center text-xs text-black dark:text-zinc-200">
               Besoin d’aide ? Contactez l’administrateur de votre caisse.
             </p>
           </div>

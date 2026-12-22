@@ -5,11 +5,17 @@
 :root {
   --background: #f8fafc;
   --foreground: #171717;
+  --autofill-background: #ffffff;
+  --autofill-foreground: #0f172a;
+  --autofill-focus-ring: rgba(37, 99, 235, 0.12);
 }
 
 :root[data-mantine-color-scheme="dark"] {
   --background: #181818;
   --foreground: #f5f5f5;
+  --autofill-background: #000000;
+  --autofill-foreground: #ffffff;
+  --autofill-focus-ring: rgba(255, 255, 255, 0.1);
 }
 
 @theme inline {
@@ -19,7 +25,7 @@
   --font-mono: var(--font-geist-mono);
 }
 
-:root[data-mantine-color-scheme="dark"] .bg-white {
+:root[data-mantine-color-scheme="dark"] .bg-white:not([class*="dark:bg-"]) {
   background-color: #202020;
 }
 
@@ -88,6 +94,47 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+textarea:-webkit-autofill,
+textarea:-webkit-autofill:hover,
+select:-webkit-autofill,
+select:-webkit-autofill:hover {
+  -webkit-text-fill-color: var(--autofill-foreground) !important;
+  caret-color: var(--autofill-foreground);
+  -webkit-box-shadow: 0 0 0 1000px var(--autofill-background) inset !important;
+}
+
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill:focus,
+select:-webkit-autofill:focus {
+  -webkit-box-shadow:
+    0 0 0 1000px var(--autofill-background) inset,
+    0 0 0 4px var(--autofill-focus-ring) !important;
+}
+
+@keyframes home-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.home-reveal {
+  animation: home-reveal 400ms cubic-bezier(0.5, 0.95, 0.85, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-reveal {
+    animation: none;
+  }
 }
 
 @media print {
