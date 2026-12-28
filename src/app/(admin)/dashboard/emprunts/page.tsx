@@ -21,6 +21,7 @@ import { exportPdf, type PdfColumn } from '@/src/lib/export-pdf';
 import PageSkeleton from '@/src/components/ui/PageSkeleton';
 import { dateEcheanceSelonDelai, enregistrerPaiementEmprunt, PalierPret, trouverPalierPret,} from '@/src/lib/loans';
 import { isCaisseConfigComplete } from '@/src/lib/caisse-config';
+import { readNullableAmount } from '@/src/lib/caisse-config';
 import { fetchCaisseCashBalance } from '@/src/lib/cash-balance';
 import Modal from '@/src/components/ui/Modal';
 
@@ -67,7 +68,7 @@ export default function EmpruntsPage() {
   const [emprunts, setEmprunts] = useState<Emprunt[]>([]);
   const [membres, setMembres] = useState<Membre[]>([]);
   const [paliers, setPaliers] = useState<PalierPret[]>([]);
-  const [reserveMinimumPercent, setReserveMinimumPercent] = useState(30);
+  const [reserveMinimumPercent, setReserveMinimumPercent] = useState<number | null>(null);
   const [configLoaded, setConfigLoaded] = useState(false);
   const [isCaisseConfigured, setIsCaisseConfigured] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -129,7 +130,8 @@ export default function EmpruntsPage() {
     );
   }, [historyEmprunt, queryClient, showToast]);
 
-  const canCreateLoans = configLoaded && isCaisseConfigured && paliers.length > 0;
+  const canCreateLoans = configLoaded && isCaisseConfigured &&
+    reserveMinimumPercent !== null && paliers.length > 0;
 
   const payEmpruntMutation = useMutation({
     mutationFn: ({
@@ -170,24 +172,24 @@ export default function EmpruntsPage() {
     const unsubscribe = onSnapshot(doc(db, 'settings', 'caisse_config'), (snapshot) => {
       if (!snapshot.exists()) {
         setPaliers([]);
+        setReserveMinimumPercent(null);
         setIsCaisseConfigured(false);
         setConfigLoaded(true);
         return;
       }
       const data = snapshot.data();
       setIsCaisseConfigured(isCaisseConfigComplete(data));
-      const reservePercent = Number(data.reserveMinimumPercent ?? 30);
-      setReserveMinimumPercent(
-        Number.isFinite(reservePercent) && reservePercent >= 0 && reservePercent <= 100
-          ? reservePercent
-          : 30
-      );
+      const reservePercent = readNullableAmount(data.reserveMinimumPercent);
+      setReserveMinimumPercent(reservePercent !== null && reservePercent >= 0 && reservePercent <= 100
+        ? reservePercent
+        : null);
       if (Array.isArray(data.paliersPrets)) setPaliers(data.paliersPrets as PalierPret[]);
       else setPaliers([]);
       setConfigLoaded(true);
     }, (error) => {
       console.error('Erreur de chargement des règles d’emprunt :', error);
       setPaliers([]);
+      setReserveMinimumPercent(null);
       setIsCaisseConfigured(false);
       setConfigLoaded(true);
       showToast('error', 'Impossible de charger les règles d’emprunt.');
@@ -279,6 +281,9 @@ export default function EmpruntsPage() {
       if (!isCaisseConfigured) {
         throw new Error('Veuillez d’abord configurer la caisse dans Règles et Paramètres.');
       }
+      if (reserveMinimumPercent === null) {
+        throw new Error('Définissez la réserve minimale dans Règles et Paramètres avant tout nouvel emprunt.');
+      }
       if (paliers.length === 0) {
         throw new Error('Configurez les paliers de pourcentage dans les paramètres avant tout nouvel emprunt.');
       }
@@ -340,6 +345,9 @@ export default function EmpruntsPage() {
     try {
       if (!isCaisseConfigured || paliers.length === 0) {
         throw new Error('Configurez la caisse et les paliers de pourcentage avant de modifier un emprunt.');
+      }
+      if (reserveMinimumPercent === null) {
+        throw new Error('Définissez la réserve minimale dans Règles et Paramètres avant de modifier un emprunt.');
       }
       if (!selectedEmprunt || !estDansDelaiModification(selectedEmprunt, currentTime)) {
         setIsEditOpen(false);
@@ -571,7 +579,7 @@ export default function EmpruntsPage() {
             Suivez les prêts accordés aux membres de la Caisse Dev9 et les remboursements en temps réel.
           </p>
         </div>
-        <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
+        <div className="grid w-full grid-cols-2 gap-2 sm:w-full">
           <button
             onClick={() => setIsAddOpen(true)}
             disabled={!canCreateLoans}
@@ -590,7 +598,7 @@ export default function EmpruntsPage() {
             <button
               onClick={() => setIsPayOpen(true)}
               disabled={emprunts.every((emprunt) => (emprunt.montantRestant ?? emprunt.montantTotalARembourser) <= 0)}
-              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl bg-blue-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 sm:px-4"
+              className="inline-flex min-w-43 items-center justify-center gap-2 rounded-xl bg-blue-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 sm:px-4"
             >
               <Banknote size={18} /> Payer
             </button>

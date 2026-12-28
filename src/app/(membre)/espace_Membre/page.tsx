@@ -25,6 +25,7 @@ import {
   genererEtatsMoisCotisation,
   normaliserMoisSpecial,
 } from "@/src/lib/contribution-payments";
+import { readNullableAmount } from "@/src/lib/caisse-config";
 
 interface LoanRow {
   id: string;
@@ -90,9 +91,9 @@ export default function EspaceMembrePage() {
   const [memberSpecialContributions, setMemberSpecialContributions] = useState<ContributionRow[]>([]);
   const [loans, setLoans] = useState<LoanRow[]>([]);
   const [config, setConfig] = useState({
-    dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT,
-    cotisationMensuelle: 5000,
-    cotisationMoisSpecial: 10000,
+    dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT as string | null,
+    cotisationMensuelle: null as number | null,
+    cotisationMoisSpecial: null as number | null,
     moisSpecial: "",
     moisSpecialActifDepuis: "",
   });
@@ -119,13 +120,24 @@ export default function EspaceMembrePage() {
       if (snapshot.exists()) {
         const data = snapshot.data();
         setConfig({
-          dateDebutCaisse: data.dateDebutCaisse || DATE_DEBUT_CAISSE_PAR_DEFAUT,
-          cotisationMensuelle: Number(data.cotisationMensuelle || 5000),
-          cotisationMoisSpecial: Number(data.cotisationMoisSpecial || 10000),
+          dateDebutCaisse: typeof data.dateDebutCaisse === "string" && data.dateDebutCaisse
+            ? data.dateDebutCaisse
+            : null,
+          cotisationMensuelle: readNullableAmount(data.cotisationMensuelle),
+          cotisationMoisSpecial: readNullableAmount(data.cotisationMoisSpecial),
           moisSpecial: normaliserMoisSpecial(typeof data.moisSpecial === "string" ? data.moisSpecial : ""),
           moisSpecialActifDepuis: data.moisSpecialActif === true && typeof data.moisSpecialActifDepuis === "string"
             ? data.moisSpecialActifDepuis
             : "",
+        });
+      }
+      else {
+        setConfig({
+          dateDebutCaisse: null,
+          cotisationMensuelle: null,
+          cotisationMoisSpecial: null,
+          moisSpecial: "",
+          moisSpecialActifDepuis: "",
         });
       }
       markSummarySourceLoaded("config");

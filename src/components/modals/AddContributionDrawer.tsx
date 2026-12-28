@@ -18,12 +18,12 @@ interface AddContributionDrawerProps {
   onClose: () => void;
   membres: Membre[];
   contributions: (ContributionPaymentRecord & { membreId?: string })[];
-  montantMensuelDefaut?: number;
-  montantMoisSpecial?: number;
+  montantMensuelDefaut?: number | null;
+  montantMoisSpecial?: number | null;
   moisSpecialConfigure?: string;
   moisSpecialActifDepuis?: string;
   typeContribution?: 'standard' | 'mois-special';
-  dateDebutCaisse?: string;
+  dateDebutCaisse?: string | null;
   onSubmit: (data: {
     membreId: string;
     nombreMois: number;
@@ -50,8 +50,8 @@ export default function AddContributionDrawer({
   onClose,
   membres,
   contributions,
-  montantMensuelDefaut = 5000,
-  montantMoisSpecial = 10000,
+  montantMensuelDefaut = null,
+  montantMoisSpecial = null,
   moisSpecialConfigure = '',
   moisSpecialActifDepuis = '',
   typeContribution = 'standard',
@@ -65,8 +65,11 @@ export default function AddContributionDrawer({
 
   const futureMonths = typeContribution === 'mois-special'
     ? 120
-    : Math.ceil((Math.max(0, Number(montantSaisi)) / Math.max(1, montantMensuelDefaut)) * 12 / 11) + 12;
+    : montantMensuelDefaut
+      ? Math.ceil((Math.max(0, Number(montantSaisi)) / montantMensuelDefaut) * 12 / 11) + 12
+      : 0;
   const monthStates = useMemo(() => {
+    if (!dateDebutCaisse || montantMensuelDefaut === null) return [];
     const memberContributions = contributions.filter((contribution) => contribution.membreId === membreId);
     const forecastEnd = new Date();
     forecastEnd.setMonth(forecastEnd.getMonth() + futureMonths);
@@ -86,9 +89,9 @@ export default function AddContributionDrawer({
     () => repartirPaiementNormal(Number(montantSaisi), monthStates),
     [montantSaisi, monthStates]
   );
-  const availableSpecialMonths = monthStates.filter((month) =>
+  const availableSpecialMonths = montantMoisSpecial !== null ? monthStates.filter((month) =>
     month.type === 'SPECIALE' && month.statut !== 'PAYE'
-  );
+  ) : [];
   const selectedSpecialMonth = availableSpecialMonths.find((month) => month.mois === moisSpecialChoisi)
     ?? availableSpecialMonths[0];
   const specialAllocation = selectedSpecialMonth
@@ -115,6 +118,10 @@ export default function AddContributionDrawer({
     }
     if (!Number.isSafeInteger(amount) || amount <= 0) {
       alert('Saisissez un montant entier supérieur à zéro.');
+      return;
+    }
+    if (!dateDebutCaisse || montantMensuelDefaut === null) {
+      alert('Configurez la date de début et la cotisation standard avant d’enregistrer un versement.');
       return;
     }
 
@@ -214,7 +221,7 @@ export default function AddContributionDrawer({
               ))}
             </select>
             <p className="mt-1 text-xs text-slate-500">
-              Montant requis : {montantMoisSpecial.toLocaleString('fr-FR')} FC. Les versements partiels sont acceptés.
+              Montant requis : {montantMoisSpecial?.toLocaleString('fr-FR') ?? 'Non défini'} FC. Les versements partiels sont acceptés.
             </p>
           </div>
         )}
@@ -282,7 +289,7 @@ export default function AddContributionDrawer({
           </button>
           <button
             type="submit"
-            disabled={!membreId || !Number(montantSaisi) || (typeContribution === 'mois-special' && (!selectedSpecialMonth || !specialAllocation))}
+            disabled={!membreId || !Number(montantSaisi) || !dateDebutCaisse || montantMensuelDefaut === null || (typeContribution === 'mois-special' && (!selectedSpecialMonth || !specialAllocation))}
             className="inline-flex items-center gap-2 rounded-xl bg-blue-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-600 dark:bg-slate-200 dark:text-slate-900 dark:hover:bg-white"
           >
             <CheckCircle2 size={16} />

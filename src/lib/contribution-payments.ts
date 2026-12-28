@@ -53,14 +53,18 @@ export const statutMoisCotisation = (
 
 export const genererEtatsMoisCotisation = (
   contributions: readonly ContributionPaymentRecord[],
-  dateDebut: string,
+  dateDebut: string | null,
   dateFin: string,
-  montantMensuel: number,
+  montantMensuel: number | null,
   moisSpecial: string,
-  montantMoisSpecial: number,
+  montantMoisSpecial: number | null,
   moisAdditionnels = 0,
   moisSpecialActifDepuis?: string
 ): EtatMoisCotisation[] => {
+  if (!dateDebut || !Number.isFinite(montantMensuel) || montantMensuel === null || montantMensuel <= 0) {
+    return [];
+  }
+
   const monthNumber = normaliserMoisSpecial(moisSpecial);
   const contributionMonths = obtenirMoisCouvertsParContributions(contributions, dateDebut);
   const amounts = new Map<string, number>();
@@ -102,7 +106,7 @@ export const genererEtatsMoisCotisation = (
       ? [explicitSpecial]
       : contributionMonths[index] || [];
     covered.forEach((month) => {
-      const required = isSpecial ? montantMoisSpecial : montantMensuel;
+      const required = isSpecial ? montantMoisSpecial ?? 0 : montantMensuel;
       amounts.set(month, Math.max(amounts.get(month) || 0, required));
       if (wasPaidBeforeActivation) {
         amountsPaidBeforeActivation.set(
@@ -133,8 +137,12 @@ export const genererEtatsMoisCotisation = (
       !paidBeforeActivation
       ? 'SPECIALE'
       : 'NORMALE';
+    let required = montantMensuel;
+    if (type === 'SPECIALE') {
+      if (montantMoisSpecial === null) continue;
+      required = montantMoisSpecial;
+    }
     const amountPaid = amounts.get(monthKey) || 0;
-    const required = type === 'SPECIALE' ? montantMoisSpecial : montantMensuel;
     states.push({
       mois: monthKey,
       montantRequis: required,

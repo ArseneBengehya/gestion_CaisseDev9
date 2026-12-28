@@ -18,6 +18,7 @@ import { normaliserDateFirestore } from '@/src/lib/contribution-months';
 import ExportPdfButton from '@/src/components/ui/ExportPdfButton';
 import type { PdfColumn } from '@/src/lib/export-pdf';
 import { envoyerEmailCaisse } from '@/src/lib/email';
+import { isCaisseConfigComplete, isPenaltyConfigComplete, readNullableAmount } from '@/src/lib/caisse-config';
 
 // Import Firestore
 import { collection, onSnapshot, doc } from 'firebase/firestore';
@@ -85,14 +86,14 @@ export default function RetardsPage() {
   );
 
   const [caisseConfig, setCaisseConfig] = useState({
-    dateDebutCaisse: '2025-01-01',
-    cotisationMensuelle: 5000,
-    cotisationMoisSpecial: 10000,
+    dateDebutCaisse: null as string | null,
+    cotisationMensuelle: null as number | null,
+    cotisationMoisSpecial: null as number | null,
     moisSpecial: '',
     moisSpecialActifDepuis: '',
-    penaliteRetardActive: true,
-    moisRetardAvantPenalite: 2,
-    tauxPenalite: 10,
+    penaliteRetardActive: null as boolean | null,
+    moisRetardAvantPenalite: null as number | null,
+    tauxPenalite: null as number | null,
   });
 
   // 1. Écouter la configuration de la Caisse Dev9
@@ -100,33 +101,30 @@ export default function RetardsPage() {
     const unsubConfig = onSnapshot(doc(db, 'settings', 'caisse_config'), (docSnap) => {
       if (docSnap.exists()) {
         const data = docSnap.data();
-        const cotisationMensuelle = Number(data.cotisationMensuelle ?? 5000);
-        const moisRetardAvantPenalite = Number(data.moisRetardAvantPenalite ?? 2);
-        const montantPenaliteLegacy = Number(data.montantPenalite ?? 1000);
-        const tauxPenalite = Number(
-          data.tauxPenalite ??
-          (cotisationMensuelle > 0 && moisRetardAvantPenalite > 0
-            ? (montantPenaliteLegacy / (cotisationMensuelle * moisRetardAvantPenalite)) * 100
-            : 10)
-        );
-        const cotisationMoisSpecial = Number(data.cotisationMoisSpecial ?? 10000);
         setCaisseConfig({
-          dateDebutCaisse: data.dateDebutCaisse || '2025-01-01',
-          cotisationMensuelle: Number.isFinite(cotisationMensuelle) ? cotisationMensuelle : 5000,
-          cotisationMoisSpecial: Number.isFinite(cotisationMoisSpecial) ? cotisationMoisSpecial : 10000,
+          dateDebutCaisse: typeof data.dateDebutCaisse === 'string' && data.dateDebutCaisse
+            ? data.dateDebutCaisse
+            : null,
+          cotisationMensuelle: readNullableAmount(data.cotisationMensuelle),
+          cotisationMoisSpecial: readNullableAmount(data.cotisationMoisSpecial),
           moisSpecial: normaliserMoisSpecial(typeof data.moisSpecial === 'string' ? data.moisSpecial : ''),
           moisSpecialActifDepuis: data.moisSpecialActif === true && typeof data.moisSpecialActifDepuis === 'string'
             ? data.moisSpecialActifDepuis
             : '',
-          penaliteRetardActive: data.penaliteRetardActive ?? true,
-          moisRetardAvantPenalite:
-            Number.isFinite(moisRetardAvantPenalite) && moisRetardAvantPenalite >= 1
-              ? Math.floor(moisRetardAvantPenalite)
-              : 2,
-          tauxPenalite:
-            Number.isFinite(tauxPenalite) && tauxPenalite >= 0 && tauxPenalite <= 100
-              ? tauxPenalite
-              : 10,
+          penaliteRetardActive: typeof data.penaliteRetardActive === 'boolean' ? data.penaliteRetardActive : null,
+          moisRetardAvantPenalite: readNullableAmount(data.moisRetardAvantPenalite),
+          tauxPenalite: readNullableAmount(data.tauxPenalite),
+        });
+      } else {
+        setCaisseConfig({
+          dateDebutCaisse: null,
+          cotisationMensuelle: null,
+          cotisationMoisSpecial: null,
+          moisSpecial: '',
+          moisSpecialActifDepuis: '',
+          penaliteRetardActive: null,
+          moisRetardAvantPenalite: null,
+          tauxPenalite: null,
         });
       }
       setConfigLoaded(true);
@@ -267,7 +265,10 @@ export default function RetardsPage() {
       !contributionsLoaded ||
       !contributionsSpecialesLoaded ||
       !membresLoaded ||
-      !caisseConfig.penaliteRetardActive ||
+      !isCaisseConfigComplete(caisseConfig) ||
+      caisseConfig.penaliteRetardActive !== true ||
+      caisseConfig.moisRetardAvantPenalite === null ||
+      caisseConfig.tauxPenalite === null ||
       caisseConfig.tauxPenalite <= 0 ||
       membres.length === 0
     ) {
@@ -310,6 +311,11 @@ export default function RetardsPage() {
 
   // 4. Calculer les retards de manière réactive
   useEffect(() => {
+    if (!isCaisseConfigComplete(caisseConfig)) {
+      setMembresRetard([]);
+      return;
+    }
+
     const dateCourante = new Date();
     const moisActuel = `${dateCourante.getFullYear()}-${String(dateCourante.getMonth() + 1).padStart(2, '0')}`;
 
@@ -331,9 +337,11 @@ export default function RetardsPage() {
           (total, month) => total + Math.max(0, month.montantRequis - month.montantPaye),
           0
         );
-        const penalite = penalites
+        const penalite = isPenaltyConfigComplete(caisseConfig)
+          ? penalites
           .filter((item) => item.membreId === membre.id)
-          .reduce((total, item) => total + soldePenalite(item), 0);
+          .reduce((total, item) => total + soldePenalite(item), 0)
+          : 0;
         const totalDuh = montantCotisationDuh + penalite;
 
         const moisImpayesNoms = moisImpayes.map((mois) => {
@@ -403,8 +411,13 @@ export default function RetardsPage() {
   };
 
   const totalDettes = membresRetard.reduce((acc, curr) => acc + curr.totalDuh, 0);
-  const penalitesEnAttente = penalites.reduce((total, penalite) => total + soldePenalite(penalite), 0);
-  const penalitesEnregistrees = penalites.reduce((total, penalite) => total + penalite.montantDu, 0);
+  const penalitesConfigurees = isPenaltyConfigComplete(caisseConfig);
+  const penalitesEnAttente = penalitesConfigurees
+    ? penalites.reduce((total, penalite) => total + soldePenalite(penalite), 0)
+    : 0;
+  const penalitesEnregistrees = penalitesConfigurees
+    ? penalites.reduce((total, penalite) => total + penalite.montantDu, 0)
+    : 0;
 
   const exportColumns: PdfColumn<MembreEnRetard>[] = [
     { header: 'Membre', value: (membre) => membre.nomComplet },
@@ -435,10 +448,14 @@ export default function RetardsPage() {
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Calculs synchronisés depuis le lancement de la caisse au{' '}
-            <strong>{caisseConfig.dateDebutCaisse}</strong> ({caisseConfig.cotisationMensuelle.toLocaleString()} FC/mois).
+            <strong>{caisseConfig.dateDebutCaisse || 'Non défini'}</strong> ({caisseConfig.cotisationMensuelle?.toLocaleString() ?? 'Non défini'} FC/mois).
             {caisseConfig.penaliteRetardActive
-              ? ` Une pénalité de ${caisseConfig.tauxPenalite}% du montant exigible est appliquée tous les ${caisseConfig.moisRetardAvantPenalite} mois impayés.`
-              : ' Les pénalités de retard sont désactivées.'}
+              ? caisseConfig.tauxPenalite !== null && caisseConfig.moisRetardAvantPenalite !== null
+                ? ` Une pénalité de ${caisseConfig.tauxPenalite}% du montant exigible est appliquée tous les ${caisseConfig.moisRetardAvantPenalite} mois impayés.`
+                : ' Les paramètres des pénalités ne sont pas définis.'
+              : caisseConfig.penaliteRetardActive === false
+                ? ' Les pénalités de retard sont désactivées.'
+                : ' Les paramètres des pénalités ne sont pas définis.'}
           </p>
         </div>
       </div>

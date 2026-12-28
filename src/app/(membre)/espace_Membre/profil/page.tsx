@@ -38,6 +38,7 @@ import {
   normaliserMoisSpecial,
 } from "../../../../lib/contribution-payments";
 import { Penalite, soldePenalite } from "../../../../lib/penalties";
+import { isPenaltyConfigComplete, readNullableAmount } from "@/src/lib/caisse-config";
 
 export default function ProfilPage() {
   const [membre, setMembre] = useState<Membre | null>(null);
@@ -46,11 +47,14 @@ export default function ProfilPage() {
   const [penalites, setPenalites] = useState<Penalite[]>([]);
   const [emprunts, setEmprunts] = useState<Emprunt[]>([]);
   const [config, setConfig] = useState({
-    dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT,
-    cotisationMensuelle: 5000,
-    cotisationMoisSpecial: 10000,
+    dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT as string | null,
+    cotisationMensuelle: null as number | null,
+    cotisationMoisSpecial: null as number | null,
     moisSpecial: "",
     moisSpecialActifDepuis: "",
+    penaliteRetardActive: null as boolean | null,
+    moisRetardAvantPenalite: null as number | null,
+    tauxPenalite: null as number | null,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isFinancialSummaryLoading, setIsFinancialSummaryLoading] = useState(true);
@@ -83,21 +87,29 @@ export default function ProfilPage() {
       if (snapshot.exists()) {
         const data = snapshot.data();
         setConfig({
-          dateDebutCaisse: data.dateDebutCaisse || DATE_DEBUT_CAISSE_PAR_DEFAUT,
-          cotisationMensuelle: Number(data.cotisationMensuelle ?? 5000),
-          cotisationMoisSpecial: Number(data.cotisationMoisSpecial ?? 10000),
+          dateDebutCaisse: typeof data.dateDebutCaisse === "string" && data.dateDebutCaisse
+            ? data.dateDebutCaisse
+            : null,
+          cotisationMensuelle: readNullableAmount(data.cotisationMensuelle),
+          cotisationMoisSpecial: readNullableAmount(data.cotisationMoisSpecial),
           moisSpecial: normaliserMoisSpecial(typeof data.moisSpecial === "string" ? data.moisSpecial : ""),
           moisSpecialActifDepuis: data.moisSpecialActif === true && typeof data.moisSpecialActifDepuis === "string"
             ? data.moisSpecialActifDepuis
             : "",
+          penaliteRetardActive: typeof data.penaliteRetardActive === "boolean" ? data.penaliteRetardActive : null,
+          moisRetardAvantPenalite: readNullableAmount(data.moisRetardAvantPenalite),
+          tauxPenalite: readNullableAmount(data.tauxPenalite),
         });
       } else {
         setConfig({
-          dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT,
-          cotisationMensuelle: 5000,
-          cotisationMoisSpecial: 10000,
+          dateDebutCaisse: null,
+          cotisationMensuelle: null,
+          cotisationMoisSpecial: null,
           moisSpecial: "",
           moisSpecialActifDepuis: "",
+          penaliteRetardActive: null,
+          moisRetardAvantPenalite: null,
+          tauxPenalite: null,
         });
       }
       markFinancialSourceLoaded("config");
@@ -241,7 +253,9 @@ export default function ProfilPage() {
   const detteCotisations = etatsMois
     .filter((month) => month.statut !== "PAYE")
     .reduce((total, month) => total + Math.max(0, month.montantRequis - month.montantPaye), 0);
-  const dettePenalites = penalites.reduce((total, penalite) => total + soldePenalite(penalite), 0);
+  const dettePenalites = isPenaltyConfigComplete(config)
+    ? penalites.reduce((total, penalite) => total + soldePenalite(penalite), 0)
+    : 0;
   const detteEmprunts = emprunts.reduce((total, emprunt) => total + Number(emprunt.montantRestant || 0), 0);
   const detteActuelle = detteCotisations + dettePenalites + detteEmprunts;
 
@@ -498,7 +512,7 @@ export default function ProfilPage() {
                 <p className="text-slate-500 dark:text-slate-400 font-semibold flex items-center gap-1.5">
                   <CheckCircle2 size={14} /> Statut financier
                 </p>
-                <p className={`font-bold text-base ${detteActuelle > 0 ? "" : ""}`}>
+                <p className={`font-bold text-base ${detteActuelle > 0 ? "Pas à jour" : "À jour"}`}>
                   {isFinancialSummaryLoading ? "Chargement…" : hasFinancialSummaryError ? "Indisponible" : detteActuelle > 0 ? "Pas à jour" : "À jour"}
                 </p>
               </div>

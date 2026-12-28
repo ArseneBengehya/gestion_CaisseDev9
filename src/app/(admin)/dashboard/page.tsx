@@ -7,6 +7,7 @@ import { db } from '@/src/lib/firebase';
 import { onSnapshotCached } from '@/src/lib/firestore-cache';
 import { ContributionMonthRecord, DATE_DEBUT_CAISSE_PAR_DEFAUT } from '@/src/lib/contribution-months';
 import { estMoisSpecialApplicable, genererEtatsMoisCotisation, normaliserMoisSpecial } from '@/src/lib/contribution-payments';
+import { isCaisseConfigComplete, isPenaltyConfigComplete, readNullableAmount } from '@/src/lib/caisse-config';
 import DebtCalendar, { MonthlyDebtMember } from '@/src/components/ui/DebtCalendar';
 import ExportPdfButton from '@/src/components/ui/ExportPdfButton';
 import PageSkeleton from '@/src/components/ui/PageSkeleton';
@@ -72,10 +73,10 @@ const incrementMonthKey = (key: string): string => nextMonthKey(key);
 const amountForMonth = (
   month: string,
   monthlyAmount: number,
-  specialAmount: number,
+  specialAmount: number | null,
   specialMonth: string,
   specialActiveSince: string
-): number => (estMoisSpecialApplicable(month, specialMonth, specialActiveSince)
+): number | null => (estMoisSpecialApplicable(month, specialMonth, specialActiveSince)
   ? specialAmount
   : monthlyAmount);
 
@@ -88,7 +89,7 @@ export default function AdminDashboardPage() {
   const [avanceMoisProchain, setAvanceMoisProchain] = useState(0);
   const [montantAvance, setMontantAvance] = useState(0);
   const [dettesParMois, setDettesParMois] = useState<Record<string, MonthlyDebtMember[]>>({});
-  const [dateDebutCaisse, setDateDebutCaisse] = useState(DATE_DEBUT_CAISSE_PAR_DEFAUT);
+  const [dateDebutCaisse, setDateDebutCaisse] = useState<string | null>(DATE_DEBUT_CAISSE_PAR_DEFAUT);
   const [moisActuel, setMoisActuel] = useState(monthKeyFor(new Date()));
   const [isLoading, setIsLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
@@ -102,11 +103,14 @@ export default function AdminDashboardPage() {
     let paiementsEmprunts: DashboardPayment[] = [];
     let paiementsPenalites: DashboardPayment[] = [];
     let penalites: DashboardPenalty[] = [];
-    let cotisationMensuelle = 5000;
-    let cotisationMoisSpecial = 10000;
+    let cotisationMensuelle: number | null = null;
+    let cotisationMoisSpecial: number | null = null;
     let moisSpecial = '';
     let moisSpecialActifDepuis = '';
-    let dateDebut = DATE_DEBUT_CAISSE_PAR_DEFAUT;
+    let penaliteRetardActive: boolean | null = null;
+    let moisRetardAvantPenalite: number | null = null;
+    let tauxPenalite: number | null = null;
+    let dateDebut: string | null = DATE_DEBUT_CAISSE_PAR_DEFAUT;
     const loadedSources = new Set<string>();
     const sourceCount = 9;
 
@@ -136,28 +140,39 @@ export default function AdminDashboardPage() {
       let totalAvanceMoisFuturs = 0;
       let totalMembresEnRetard = 0;
       const dettes: Record<string, MonthlyDebtMember[]> = {};
-      const startMonth = /^\d{4}-\d{2}/.test(dateDebut)
+      const hasContributionConfig = isCaisseConfigComplete({
+        dateDebutCaisse: dateDebut,
+        cotisationMensuelle,
+      });
+      const hasPenaltyConfig = isPenaltyConfigComplete({
+        dateDebutCaisse: dateDebut,
+        cotisationMensuelle,
+        penaliteRetardActive,
+        moisRetardAvantPenalite,
+        tauxPenalite,
+      });
+      const startMonth = hasContributionConfig && dateDebut
         ? dateDebut.slice(0, 7)
-        : DATE_DEBUT_CAISSE_PAR_DEFAUT.slice(0, 7);
+        : '';
       const moisAttendus: string[] = [];
       let cursor = startMonth;
-      while (cursor <= currentMonth) {
+      while (cursor && cursor <= currentMonth) {
         moisAttendus.push(cursor);
         cursor = incrementMonthKey(cursor);
       }
-      const montantNormalParMembre = moisAttendus.reduce(
-        (total, month) => total + amountForMonth(
-          month,
-          cotisationMensuelle,
-          cotisationMoisSpecial,
-          moisSpecial,
-          moisSpecialActifDepuis
-        ),
+      const montantNormalParMembre = hasContributionConfig ? moisAttendus.reduce(
+        (total, month) => total + (amountForMonth(
+            month,
+            cotisationMensuelle ?? 0,
+            cotisationMoisSpecial,
+            moisSpecial,
+            moisSpecialActifDepuis
+          ) ?? 0),
         0
-      );
+      ) : 0;
       setTotalNormal(membresActifs.length * montantNormalParMembre);
 
-      membres.forEach((membre) => {
+      if (hasContributionConfig) membres.forEach((membre) => {
         const contributionsMembre = contributions.filter((contribution) => contribution.membreId === membre.id);
         const monthStates = genererEtatsMoisCotisation(
           contributionsMembre,
@@ -191,10 +206,10 @@ export default function AdminDashboardPage() {
           .reduce((total, month) => total + month.montantPaye, 0);
       });
 
-      const penalisationsRestantes = penalites.reduce(
+      const penalisationsRestantes = hasPenaltyConfig ? penalites.reduce(
         (total, penalite) => total + Math.max(0, (Number(penalite.montantDu) || 0) - (Number(penalite.montantPaye) || 0)),
         0
-      );
+      ) : 0;
       const totalContributions = contributions.reduce(
         (total, contribution) => total + (Number(contribution.montantVerse) || 0),
         0
@@ -335,19 +350,27 @@ export default function AdminDashboardPage() {
     const unsubConfig = onSnapshot(doc(db, 'settings', 'caisse_config'), (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.data();
-        dateDebut = typeof data.dateDebutCaisse === 'string' ? data.dateDebutCaisse : DATE_DEBUT_CAISSE_PAR_DEFAUT;
-        cotisationMensuelle = Number(data.cotisationMensuelle) || 5000;
-        cotisationMoisSpecial = Number(data.cotisationMoisSpecial) || 10000;
+        dateDebut = typeof data.dateDebutCaisse === 'string' && data.dateDebutCaisse
+          ? data.dateDebutCaisse
+          : null;
+        cotisationMensuelle = readNullableAmount(data.cotisationMensuelle);
+        cotisationMoisSpecial = readNullableAmount(data.cotisationMoisSpecial);
         moisSpecial = normaliserMoisSpecial(typeof data.moisSpecial === 'string' ? data.moisSpecial : '');
         moisSpecialActifDepuis = data.moisSpecialActif === true && typeof data.moisSpecialActifDepuis === 'string'
           ? data.moisSpecialActifDepuis
           : '';
+        penaliteRetardActive = typeof data.penaliteRetardActive === 'boolean' ? data.penaliteRetardActive : null;
+        moisRetardAvantPenalite = readNullableAmount(data.moisRetardAvantPenalite);
+        tauxPenalite = readNullableAmount(data.tauxPenalite);
       } else {
-        dateDebut = DATE_DEBUT_CAISSE_PAR_DEFAUT;
-        cotisationMensuelle = 5000;
-        cotisationMoisSpecial = 10000;
+        dateDebut = null;
+        cotisationMensuelle = null;
+        cotisationMoisSpecial = null;
         moisSpecial = '';
         moisSpecialActifDepuis = '';
+        penaliteRetardActive = null;
+        moisRetardAvantPenalite = null;
+        tauxPenalite = null;
       }
       refreshDashboard();
       markSourceLoaded('paramètres');
@@ -501,7 +524,7 @@ export default function AdminDashboardPage() {
       <DebtCalendar
         dettesParMois={dettesParMois}
         moisActuel={moisActuel}
-        moisDebutCaisse={dateDebutCaisse.slice(0, 7)}
+        moisDebutCaisse={dateDebutCaisse?.slice(0, 7) ?? ''}
       />
         </>
       )}

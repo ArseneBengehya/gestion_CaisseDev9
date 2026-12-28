@@ -109,19 +109,19 @@ export interface RegleCaisse {
   id: string;
   titre?: string;
   contenu?: string[];
-  cotisationMensuelle: number; // Ex: 5000
-  cotisationMoisSpecial?: number;
+  cotisationMensuelle: number | null;
+  cotisationMoisSpecial?: number | null;
   moisSpecial?: string; // Numéro du mois (1-12), sans année
   moisSpecialActif?: boolean;
   moisSpecialActifDepuis?: string; // Date et heure locales de la dernière activation
-  devise: string; // Ex: 'FC', 'USD'
-  jourLimitePaiement: number; // Ex: Le 5 de chaque mois
-  penaliteRetardActive: boolean;
-  moisRetardAvantPenalite: number;
-  montantPenalite: number;
-  tauxPenalite?: number;
-  reserveMinimumPercent?: number;
-  frequenceRappelJours: number; // Ex: Tous les 30 jours
+  devise: string | null;
+  jourLimitePaiement: number | null;
+  penaliteRetardActive: boolean | null;
+  moisRetardAvantPenalite: number | null;
+  montantPenalite: number | null;
+  tauxPenalite?: number | null;
+  reserveMinimumPercent?: number | null;
+  frequenceRappelJours: number | null;
 }
 
 // 6. Structure d'un Emprunt

@@ -9,13 +9,6 @@ export interface PalierPret {
   taux: number;
 }
 
-export const PALIERS_PRETS_PAR_DEFAUT: PalierPret[] = [
-  { id: 1, min: 20000, max: 50000, delai: '1 mois', taux: 20 },
-  { id: 2, min: 60000, max: 70000, delai: '2 mois', taux: 15 },
-  { id: 3, min: 80000, max: 100000, delai: '3 mois', taux: 10 },
-  { id: 4, min: 100000, max: 'Et plus', delai: '4 mois', taux: 5 },
-];
-
 export const trouverPalierPret = (montant: number, paliers: readonly PalierPret[]): PalierPret | undefined =>
   paliers.find((palier) => montant >= palier.min && montant <= (typeof palier.max === 'number' ? palier.max : Infinity));
 

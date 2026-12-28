@@ -5,42 +5,51 @@ import { ShieldCheck, BookOpen, Calendar, AlertCircle, Coins } from "lucide-reac
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../../../../lib/firebase"; // Ajuste le chemin selon la profondeur
 import { RegleCaisse } from "../../../../types";
-import { DATE_DEBUT_CAISSE_PAR_DEFAUT } from "../../../../lib/contribution-months";
 import PageSkeleton from "../../../../components/ui/PageSkeleton";
+import { readNullableAmount } from "@/src/lib/caisse-config";
 
 export default function ReglesCaissePage() {
   const [regles, setRegles] = useState<RegleCaisse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [parametres, setParametres] = useState({ cotisationMensuelle: 5000, cotisationMoisSpecial: 10000, dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT });
+  const [parametres, setParametres] = useState({
+    cotisationMensuelle: null as number | null,
+    cotisationMoisSpecial: null as number | null,
+    dateDebutCaisse: null as string | null,
+  });
 
   useEffect(() => {
     const unsubscribe = onSnapshot(doc(db, "settings", "caisse_config"), (snapshot) => {
       if (!snapshot.exists()) {
         setRegles([]);
         setParametres({
-          cotisationMensuelle: 5000,
-          cotisationMoisSpecial: 10000,
-          dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT,
+          cotisationMensuelle: null,
+          cotisationMoisSpecial: null,
+          dateDebutCaisse: null,
         });
         setIsLoading(false);
         return;
       }
       const data = snapshot.data();
       setParametres({
-        cotisationMensuelle: Number(data.cotisationMensuelle || 5000),
-        cotisationMoisSpecial: Number(data.cotisationMoisSpecial || 10000),
-        dateDebutCaisse: data.dateDebutCaisse || DATE_DEBUT_CAISSE_PAR_DEFAUT,
+        cotisationMensuelle: readNullableAmount(data.cotisationMensuelle),
+        cotisationMoisSpecial: readNullableAmount(data.cotisationMoisSpecial),
+        dateDebutCaisse: typeof data.dateDebutCaisse === "string" && data.dateDebutCaisse
+          ? data.dateDebutCaisse
+          : null,
       });
       const personnalisées = Array.isArray(data.reglesGroupe)
         ? data.reglesGroupe.map((regle: { id?: string; titre: string; contenu: string[] }) => ({
             id: regle.id || regle.titre,
-            cotisationMensuelle: Number(data.cotisationMensuelle || 5000),
-            devise: "FC",
-            jourLimitePaiement: 5,
-            penaliteRetardActive: false,
-            montantPenalite: 0,
-            frequenceRappelJours: 30,
+            cotisationMensuelle: readNullableAmount(data.cotisationMensuelle),
+            devise: typeof data.devise === "string" ? data.devise : null,
+            jourLimitePaiement: typeof data.jourLimitePaiement === "number" ? data.jourLimitePaiement : null,
+            penaliteRetardActive: typeof data.penaliteRetardActive === "boolean" ? data.penaliteRetardActive : null,
+            montantPenalite: readNullableAmount(data.montantPenalite),
+            tauxPenalite: readNullableAmount(data.tauxPenalite),
+            moisRetardAvantPenalite: readNullableAmount(data.moisRetardAvantPenalite),
+            reserveMinimumPercent: readNullableAmount(data.reserveMinimumPercent),
+            frequenceRappelJours: typeof data.frequenceRappelJours === "number" ? data.frequenceRappelJours : null,
             titre: regle.titre,
             contenu: Array.isArray(regle.contenu) ? regle.contenu : [],
           }))
@@ -78,15 +87,15 @@ export default function ReglesCaissePage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Montant à payer par mois</p>
-          <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">{parametres.cotisationMensuelle.toLocaleString()} FC</p>
+          <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">{parametres.cotisationMensuelle?.toLocaleString() ?? "Non défini"}{parametres.cotisationMensuelle !== null && " FC"}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Montant du mois spécial</p>
-          <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">{parametres.cotisationMoisSpecial.toLocaleString()} FC</p>
+          <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">{parametres.cotisationMoisSpecial?.toLocaleString() ?? "Non défini"}{parametres.cotisationMoisSpecial !== null && " FC"}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Début de la caisse</p>
-          <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">{new Date(`${parametres.dateDebutCaisse}T00:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}</p>
+          <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">{parametres.dateDebutCaisse ? new Date(`${parametres.dateDebutCaisse}T00:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "Non défini"}</p>
         </div>
       </div>
 

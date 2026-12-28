@@ -28,6 +28,7 @@ import {
   genererEtatsMoisCotisation,
   normaliserMoisSpecial,
 } from "../../../../lib/contribution-payments";
+import { isPenaltyConfigComplete, readNullableAmount } from "@/src/lib/caisse-config";
 
 const moisFrancais = (cle: string): string => {
   const correspondance = cle.match(/^(\d{4})-(\d{1,2})/);
@@ -86,11 +87,14 @@ export default function TransactionsPage() {
   const [penalites, setPenalites] = useState<Penalite[]>([]);
   const [paiementsEmprunts, setPaiementsEmprunts] = useState<EmpruntPaymentRow[]>([]);
   const [config, setConfig] = useState({
-    dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT,
-    cotisationMensuelle: 5000,
-    cotisationMoisSpecial: 10000,
+    dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT as string | null,
+    cotisationMensuelle: null as number | null,
+    cotisationMoisSpecial: null as number | null,
     moisSpecial: "",
     moisSpecialActifDepuis: "",
+    penaliteRetardActive: null as boolean | null,
+    moisRetardAvantPenalite: null as number | null,
+    tauxPenalite: null as number | null,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [configLoadError, setConfigLoadError] = useState(false);
@@ -147,13 +151,29 @@ export default function TransactionsPage() {
       if (configSnap.exists()) {
         const data = configSnap.data();
         setConfig({
-          dateDebutCaisse: data.dateDebutCaisse || DATE_DEBUT_CAISSE_PAR_DEFAUT,
-          cotisationMensuelle: Number(data.cotisationMensuelle || 5000),
-          cotisationMoisSpecial: Number(data.cotisationMoisSpecial || 10000),
+          dateDebutCaisse: typeof data.dateDebutCaisse === "string" && data.dateDebutCaisse
+            ? data.dateDebutCaisse
+            : null,
+          cotisationMensuelle: readNullableAmount(data.cotisationMensuelle),
+          cotisationMoisSpecial: readNullableAmount(data.cotisationMoisSpecial),
           moisSpecial: normaliserMoisSpecial(typeof data.moisSpecial === "string" ? data.moisSpecial : ""),
           moisSpecialActifDepuis: data.moisSpecialActif === true && typeof data.moisSpecialActifDepuis === "string"
             ? data.moisSpecialActifDepuis
             : "",
+          penaliteRetardActive: typeof data.penaliteRetardActive === "boolean" ? data.penaliteRetardActive : null,
+          moisRetardAvantPenalite: readNullableAmount(data.moisRetardAvantPenalite),
+          tauxPenalite: readNullableAmount(data.tauxPenalite),
+        });
+      } else {
+        setConfig({
+          dateDebutCaisse: null,
+          cotisationMensuelle: null,
+          cotisationMoisSpecial: null,
+          moisSpecial: "",
+          moisSpecialActifDepuis: "",
+          penaliteRetardActive: null,
+          moisRetardAvantPenalite: null,
+          tauxPenalite: null,
         });
       }
     }, (error) => {
@@ -444,9 +464,10 @@ export default function TransactionsPage() {
     },
   ];
 
-  const totalPenalitesDues = penalites.reduce((total, penalite) => total + penalite.montantDu, 0);
-  const totalPenalitesPayees = penalites.reduce((total, penalite) => total + penalite.montantPaye, 0);
-  const totalPenalitesRestantes = penalites.reduce((total, penalite) => total + soldePenalite(penalite), 0);
+  const penalitesAffichees = isPenaltyConfigComplete(config) ? penalites : [];
+  const totalPenalitesDues = penalitesAffichees.reduce((total, penalite) => total + penalite.montantDu, 0);
+  const totalPenalitesPayees = penalitesAffichees.reduce((total, penalite) => total + penalite.montantPaye, 0);
+  const totalPenalitesRestantes = penalitesAffichees.reduce((total, penalite) => total + soldePenalite(penalite), 0);
   const totalRemboursementsEmprunts = paiementsEmprunts.reduce((total, paiement) => total + paiement.montantVerse, 0);
   const empruntPaymentColumns: Column<EmpruntPaymentRow>[] = [
     {
@@ -533,14 +554,14 @@ export default function TransactionsPage() {
           <div className="min-w-0 sm:max-w-[70%]">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Mois concernés</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {Array.from(new Set(penalites.map((penalite) => penalite.moisDeclenchementKey)))
+              {Array.from(new Set(penalitesAffichees.map((penalite) => penalite.moisDeclenchementKey)))
                 .sort((a, b) => b.localeCompare(a))
                 .map((month) => (
                   <span key={month} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                     {moisFrancais(month)}
                   </span>
                 ))}
-              {penalites.length === 0 && <span className="text-sm text-slate-500">Aucune période concernée.</span>}
+              {penalitesAffichees.length === 0 && <span className="text-sm text-slate-500">Aucune période concernée.</span>}
             </div>
           </div>
         </div>
@@ -661,9 +682,9 @@ export default function TransactionsPage() {
             <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
               Impossible de charger vos pénalités pour le moment.
             </div>
-          ) : penalites.length > 0 ? (
+          ) : penalitesAffichees.length > 0 ? (
             <DataTable
-              data={[...penalites].sort((a, b) => b.moisDeclenchementKey.localeCompare(a.moisDeclenchementKey))}
+              data={[...penalitesAffichees].sort((a, b) => b.moisDeclenchementKey.localeCompare(a.moisDeclenchementKey))}
               columns={penaltyColumns}
               searchKey="moisDeclenchementKey"
               searchPlaceholder="Rechercher par période..."

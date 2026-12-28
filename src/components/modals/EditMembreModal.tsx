@@ -60,17 +60,17 @@ export default function EditMembreModal({ isOpen, onClose, membre, onSubmit }: E
       maxWidth="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
-          <div className="rounded-xl bg-white p-2.5 text-slate-600 shadow-sm dark:bg-slate-900 dark:text-slate-200">
+        <div className="flex flex-col items-center gap-3 rounded-2xl  p-3.5  ">
+          <div className="justify-center items-center  text-slate-600  dark:bg-slate-900 dark:text-slate-200">
               {membre?.photoUrl ? (
-                <img src={membre.photoUrl} alt={`Photo de ${membre.nomComplet || 'membre'}`} className="h-9 w-9 rounded-full object-cover" />
+                <img src={membre.photoUrl} alt={`Photo de ${membre.nomComplet || 'membre'}`} className="h-22 w-22 rounded-full object-cover" />
               ) : (
                 <UserRound />
               )}
           </div>
           <div>
             <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{membre?.nomComplet}</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Seuls le rôle et le statut peuvent être modifiés par l’administration.</p>
+            {/* <p className="text-xs text-slate-500 dark:text-slate-400">Seuls le rôle et le statut peuvent être modifiés par l’administration.</p> */}
           </div>
         </div>
 

@@ -116,9 +116,10 @@ export const enregistrerPaiementPenalite = async (
 export const assurerPenalites = async (
   membreId: string,
   moisImpayes: readonly { mois: string; montantRequis: number }[],
-  moisRetardAvantPenalite: number,
-  tauxPenalite: number
+  moisRetardAvantPenalite: number | null,
+  tauxPenalite: number | null
 ): Promise<void> => {
+  if (moisRetardAvantPenalite === null || tauxPenalite === null) return;
   if (!membreId.trim()) throw new Error('Un membre doit être précisé pour enregistrer une pénalité.');
   if (!Number.isInteger(moisRetardAvantPenalite) || moisRetardAvantPenalite < 1) {
     throw new Error('Le seuil de pénalité doit être un nombre entier positif.');

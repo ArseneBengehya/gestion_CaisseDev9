@@ -32,7 +32,7 @@ export default function DepensesPage() {
 
   // Configuration globale de la caisse
   const [caisseConfig, setCaisseConfig] = useState({
-    dateDebutCaisse: '2025-01-01',
+    dateDebutCaisse: null as string | null,
   });
   const [configLoaded, setConfigLoaded] = useState(false);
   const [isCaisseConfigured, setIsCaisseConfigured] = useState(false);
@@ -74,11 +74,14 @@ export default function DepensesPage() {
       if (docSnap.exists()) {
         const data = docSnap.data();
         setIsCaisseConfigured(isCaisseConfigComplete(data));
-        if (data.dateDebutCaisse) {
-          setCaisseConfig({ dateDebutCaisse: data.dateDebutCaisse });
-        }
+        setCaisseConfig({
+          dateDebutCaisse: typeof data.dateDebutCaisse === 'string' && data.dateDebutCaisse
+            ? data.dateDebutCaisse
+            : null,
+        });
       } else {
         setIsCaisseConfigured(false);
+        setCaisseConfig({ dateDebutCaisse: null });
       }
       setConfigLoaded(true);
     }, (error) => {

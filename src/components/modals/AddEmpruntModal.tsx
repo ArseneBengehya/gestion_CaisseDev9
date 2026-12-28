@@ -92,7 +92,7 @@ export default function AddEmpruntModal({
               required
               value={membreId}
               onChange={(e) => setMembreId(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-sm  border border-slate-300 dark:border-slate-700 rounded-lg focus:ring-2 font-medium"
+              className="w-full rounded-xl border bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:black  dark:border-white/40 dark:bg-slate-800 dark:text-white dark:placeholder:text-zinc-500  dark:focus:ring-white/10"
             >
               <option value="">Sélectionner un membre...</option>
               {membres.map((m) => (
@@ -120,7 +120,7 @@ export default function AddEmpruntModal({
               value={montant}
               onChange={(e) => setMontant(e.target.value)}
               placeholder="tapez le montant à emprunter"
-              className="w-full pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800  rounded-lg focus:ring-2 focus:ring-blue-500 font-medium"
+              className="w-full rounded-xl border bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:black  dark:border-white/40 dark:bg-slate-800 dark:text-white dark:placeholder:text-zinc-500  dark:focus:ring-white/10"
             />
           </div>
         </div>
@@ -139,7 +139,7 @@ export default function AddEmpruntModal({
             <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
               <Percent size={16} />
             </span>
-            <input type="text" readOnly value={palierTrouve ? `${palierTrouve.taux}%` : ''} placeholder="Aucun palier pour ce montant" className="w-full pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg font-medium" />
+            <input type="text" readOnly value={palierTrouve ? `${palierTrouve.taux}%` : ''} placeholder="Aucun palier pour ce montant" className="w-full rounded-xl border bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:black  dark:border-white/40 dark:bg-slate-800 dark:text-white dark:placeholder:text-zinc-500  dark:focus:ring-white/10" />
           </div>
           {montantNum > 0 && !palierTrouve && <p className="mt-1 text-xs text-rose-600">Ce montant ne respecte aucun palier configuré.</p>}
           {palierTrouve && <p className="mt-1 text-xs text-slate-500">Délai configuré : {palierTrouve.delai}</p>}
@@ -178,7 +178,7 @@ export default function AddEmpruntModal({
               min={new Date().toISOString().slice(0, 10)}
               max={dateEcheanceMax || undefined}
               onChange={(e) => setDateEcheance(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 font-medium"
+              className="w-full rounded-xl border bg-white py-3 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:black  dark:border-white/40 dark:bg-slate-800 dark:text-white dark:placeholder:text-zinc-500  dark:focus:ring-white/10"
             />
           </div>
         </div>

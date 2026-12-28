@@ -43,7 +43,7 @@ import {
   normaliserMoisSpecial,
   statutMoisCotisation,
 } from '@/src/lib/contribution-payments';
-import { isCaisseConfigComplete } from '@/src/lib/caisse-config';
+import { isCaisseConfigComplete, isPenaltyConfigComplete, readNullableAmount } from '@/src/lib/caisse-config';
 
 interface ContributionDoc extends ContributionMonthRecord {
   id: string;
@@ -126,9 +126,9 @@ export default function ContributionsPage() {
 
   // Paramètres globaux de la caisse (récupérés depuis Firestore)
   const [caisseConfig, setCaisseConfig] = useState({
-    dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT,
-    cotisationMensuelle: 5000,
-    cotisationMoisSpecial: 10000,
+    dateDebutCaisse: DATE_DEBUT_CAISSE_PAR_DEFAUT as string | null,
+    cotisationMensuelle: null as number | null,
+    cotisationMoisSpecial: null as number | null,
     moisSpecial: '',
     moisSpecialActif: false,
     moisSpecialActifDepuis: '',
@@ -166,12 +166,12 @@ export default function ContributionsPage() {
       if (docSnap.exists()) {
         const data = docSnap.data();
         setIsCaisseConfigured(isCaisseConfigComplete(data));
-        const cotisationMensuelle = Number(data.cotisationMensuelle ?? 5000);
-        const cotisationMoisSpecial = Number(data.cotisationMoisSpecial ?? 10000);
         setCaisseConfig({
-          dateDebutCaisse: data.dateDebutCaisse || DATE_DEBUT_CAISSE_PAR_DEFAUT,
-          cotisationMensuelle: data.cotisationMensuelle || 5000,
-          cotisationMoisSpecial: data.cotisationMoisSpecial || 10000,
+          dateDebutCaisse: typeof data.dateDebutCaisse === 'string' && data.dateDebutCaisse
+            ? data.dateDebutCaisse
+            : null,
+          cotisationMensuelle: readNullableAmount(data.cotisationMensuelle),
+          cotisationMoisSpecial: readNullableAmount(data.cotisationMoisSpecial),
           moisSpecial: normaliserMoisSpecial(typeof data.moisSpecial === 'string' ? data.moisSpecial : ''),
           moisSpecialActif: data.moisSpecialActif === true,
           moisSpecialActifDepuis: data.moisSpecialActif === true && typeof data.moisSpecialActifDepuis === 'string'
@@ -180,6 +180,14 @@ export default function ContributionsPage() {
         });
       } else {
         setIsCaisseConfigured(false);
+        setCaisseConfig({
+          dateDebutCaisse: null,
+          cotisationMensuelle: null,
+          cotisationMoisSpecial: null,
+          moisSpecial: '',
+          moisSpecialActif: false,
+          moisSpecialActifDepuis: '',
+        });
       }
       setConfigLoaded(true);
     }, (error) => {
@@ -614,8 +622,8 @@ export default function ContributionsPage() {
     {
       header: 'Dette Actuelle',
       accessor: (item) => (
-        <span className={`font-bold ${item.detteActuelle > 0 }`}>
-          {item.detteActuelle > 0 ? `${item.detteActuelle.toLocaleString()} FC` : 'Aucune'}
+        <span className={`font-bold items-center justify-center text-center ${item.detteActuelle > 0 }`}>
+          {item.detteActuelle > 0 ? `${item.detteActuelle.toLocaleString()} FC` : 0}
         </span>
       ),
     },
@@ -664,12 +672,12 @@ export default function ContributionsPage() {
     id: string;
     nomMembre: string;
     moisSpecial: string;
-    montantRequis: number;
+    montantRequis: number | null;
     montantVerse: number;
     modesPaiement: Set<string>;
     datePaiement: string;
   }>();
-  const getSpecialRow = (membreId: string, moisSpecial: string, montantRequis: number) => {
+  const getSpecialRow = (membreId: string, moisSpecial: string, montantRequis: number | null) => {
     const id = `${membreId}-${moisSpecial}`;
     const existing = specialRows.get(id);
     if (existing) return existing;
@@ -694,7 +702,7 @@ export default function ContributionsPage() {
       }
     });
   });
-  if (caisseConfig.moisSpecial) {
+  if (caisseConfig.moisSpecial && caisseConfig.dateDebutCaisse && caisseConfig.cotisationMoisSpecial !== null) {
     const specialMonthThisYear = `${new Date().getFullYear()}-${caisseConfig.moisSpecial}`;
     if (specialMonthThisYear >= caisseConfig.dateDebutCaisse.slice(0, 7)) {
       contributionsData.forEach((contribution) => {
@@ -722,8 +730,8 @@ export default function ContributionsPage() {
     moisSpecial: row.moisSpecial,
     montantRequis: row.montantRequis,
     montantVerse: row.montantVerse,
-    montantRestant: Math.max(0, row.montantRequis - row.montantVerse),
-    statut: statutMoisCotisation(row.montantVerse, row.montantRequis),
+    montantRestant: row.montantRequis === null ? null : Math.max(0, row.montantRequis - row.montantVerse),
+    statut: row.montantRequis === null ? null : statutMoisCotisation(row.montantVerse, row.montantRequis),
     modePaiement: row.modesPaiement.size > 1
       ? 'Plusieurs'
       : Array.from(row.modesPaiement)[0] || '—',
@@ -738,26 +746,30 @@ export default function ContributionsPage() {
       nomMembre: membre?.nomComplet || `${membre?.prenom || ''} ${membre?.nom || ''}`.trim() || 'Membre',
     };
   });
+  const penalitesConfigurees = isPenaltyConfigComplete(caisseConfig);
+  const penalitesAffichees = penalitesConfigurees ? penalites : [];
+  const penalitesAvecMembreAffichees = penalitesConfigurees ? penalitesAvecMembre : [];
+  const paiementsPenalitesAffiches = penalitesConfigurees ? paiementsPenalites : [];
   const membresAvecPenalite: MembrePenalite[] = membres
     .map((membre) => ({
       id: membre.id,
       nomComplet: membre.nomComplet || `${membre.prenom || ''} ${membre.nom || ''}`.trim() || 'Membre',
       telephone: membre.telephone || '',
-      soldePenalites: penalites
+      soldePenalites: penalitesAffichees
         .filter((penalite) => penalite.membreId === membre.id)
         .reduce((total, penalite) => total + soldePenalite(penalite), 0),
     }))
     .filter((membre) => membre.soldePenalites > 0);
-  const totalPenalitesDues = penalites.reduce((total, penalite) => total + penalite.montantDu, 0);
-  const totalPenalitesPayees = penalites.reduce((total, penalite) => total + penalite.montantPaye, 0);
-  const totalPenalitesRestantes = penalites.reduce((total, penalite) => total + soldePenalite(penalite), 0);
+  const totalPenalitesDues = penalitesAffichees.reduce((total, penalite) => total + penalite.montantDu, 0);
+  const totalPenalitesPayees = penalitesAffichees.reduce((total, penalite) => total + penalite.montantPaye, 0);
+  const totalPenalitesRestantes = penalitesAffichees.reduce((total, penalite) => total + soldePenalite(penalite), 0);
 
   const toCotisationExportRow = (item: StatutMembreContribution) => ({
     nom: item.membre.nomComplet || `${item.membre.prenom} ${item.membre.nom}`.trim(),
     telephone: item.membre.telephone,
     totalCotise: item.montantTotalCotise,
     dette: item.detteActuelle,
-    penalitesRestantes: penalites
+    penalitesRestantes: penalitesAffichees
       .filter((penalite) => penalite.membreId === item.membre.id)
       .reduce((total, penalite) => total + soldePenalite(penalite), 0),
     moisPayes: item.moisPayes.join(', '),
@@ -821,11 +833,11 @@ export default function ContributionsPage() {
           <h2 className="break-words text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">Gestion des Contributions</h2>
           <p className="break-words text-sm text-slate-500 dark:text-slate-400">
             {activeTab === 'cotisations'
-              ? <>Suivi basé sur le lancement de la caisse au <strong>{caisseConfig.dateDebutCaisse}</strong> ({caisseConfig.cotisationMensuelle.toLocaleString()} FC/mois).</>
+              ? <>Suivi basé sur le lancement de la caisse au <strong>{caisseConfig.dateDebutCaisse || 'Non défini'}</strong> ({caisseConfig.cotisationMensuelle?.toLocaleString() ?? 'Non défini'} FC/mois).</>
               : activeTab === 'mois-special'
                 ? <>Mois configuré : <strong>{caisseConfig.moisSpecial
                     ? new Date(2000, Number(caisseConfig.moisSpecial) - 1, 1).toLocaleDateString('fr-FR', { month: 'long' })
-                    : 'non défini'}</strong> · {caisseConfig.cotisationMoisSpecial.toLocaleString()} FC
+                    : 'non défini'}</strong> · {caisseConfig.cotisationMoisSpecial?.toLocaleString() ?? 'Non défini'} FC
                     {caisseConfig.moisSpecialActif ? '' : ' · règle désactivée'}.</>
                 : <>Suivi des pénalités enregistrées, des paiements partiels et des soldes restants.</>}
           </p>
@@ -884,12 +896,12 @@ export default function ContributionsPage() {
         />
       ) : (
         <PenaltiesSection
-          penalites={penalitesAvecMembre}
-          paiements={paiementsPenalites}
+          penalites={penalitesAvecMembreAffichees}
+          paiements={paiementsPenalitesAffiches}
           totalDu={totalPenalitesDues}
           totalPaye={totalPenalitesPayees}
           soldeTotal={totalPenalitesRestantes}
-          nombrePaiements={paiementsPenalites.length}
+          nombrePaiements={paiementsPenalitesAffiches.length}
           isLoading={isPenaltiesLoading || isLoading}
           exportLabel="Exporter les pénalités"
         />
@@ -921,7 +933,6 @@ export default function ContributionsPage() {
         isOpen={isViewModalOpen}
         onClose={() => setIsViewModalOpen(false)}
         data={selectedContribution}
-        montantMensuel={caisseConfig.cotisationMensuelle}
       />
     </div>
   );

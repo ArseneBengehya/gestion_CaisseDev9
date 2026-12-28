@@ -8,10 +8,10 @@ export interface ContributionSpeciale {
   id: string;
   nomMembre: string;
   moisSpecial: string;
-  montantRequis: number;
+  montantRequis: number | null;
   montantVerse: number;
-  montantRestant: number;
-  statut: StatutMoisCotisation;
+  montantRestant: number | null;
+  statut: StatutMoisCotisation | null;
   modePaiement: string;
   datePaiement: string;
 }
@@ -49,11 +49,11 @@ export default function SpecialMonthSection({
       header: 'Montant requis',
       accessor: (item) => (
         <div>
-          <span className="font-semibold">{item.montantRequis.toLocaleString('fr-FR')} FC</span>
+          <span className="font-semibold">{item.montantRequis?.toLocaleString('fr-FR') ?? 'Non défini'}{item.montantRequis !== null && ' FC'}</span>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Payé : {item.montantVerse.toLocaleString('fr-FR')} FC
             <span className="mx-1">·</span>
-            Solde : {item.montantRestant.toLocaleString('fr-FR')} FC
+            Solde : {item.montantRestant?.toLocaleString('fr-FR') ?? 'Non défini'}{item.montantRestant !== null && ' FC'}
           </p>
           {item.datePaiement && (
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -67,7 +67,7 @@ export default function SpecialMonthSection({
     {
       header: 'Statut',
       accessor: (item) => {
-        const label = item.statut === 'PAYE'
+        const label = item.statut === null ? 'Non défini' : item.statut === 'PAYE'
           ? 'Payé'
           : item.statut === 'EN_COURS'
             ? 'En cours'

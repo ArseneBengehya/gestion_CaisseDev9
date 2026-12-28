@@ -1,4 +1,4 @@
-export const DATE_DEBUT_CAISSE_PAR_DEFAUT = "2025-07-01";
+export const DATE_DEBUT_CAISSE_PAR_DEFAUT: null = null;
 
 export interface ContributionMonthRecord {
   membreId?: string;
@@ -33,8 +33,9 @@ const incrementerMois = (key: string): string => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 };
 
-export const nombreMoisAttendus = (dateDebutCaisse: string, dateCourante = new Date()): number => {
-  const moisDebut = extraireCleMois(dateDebutCaisse) || extraireCleMois(DATE_DEBUT_CAISSE_PAR_DEFAUT)!;
+export const nombreMoisAttendus = (dateDebutCaisse: string | null, dateCourante = new Date()): number => {
+  const moisDebut = dateDebutCaisse ? extraireCleMois(dateDebutCaisse) : null;
+  if (!moisDebut) return 0;
   const moisActuel = `${dateCourante.getFullYear()}-${String(dateCourante.getMonth() + 1).padStart(2, "0")}`;
   if (moisDebut > moisActuel) return 0;
 
@@ -44,13 +45,15 @@ export const nombreMoisAttendus = (dateDebutCaisse: string, dateCourante = new D
 
 export const obtenirMoisCouvertsParContributions = (
   contributions: readonly ContributionMonthRecord[],
-  dateDebutCaisse: string
+  dateDebutCaisse: string | null
 ): string[][] => {
-  const startKey = extraireCleMois(dateDebutCaisse) || extraireCleMois(DATE_DEBUT_CAISSE_PAR_DEFAUT)!;
   const moisExplicites = contributions.map((contribution) => {
     if (!Array.isArray(contribution.moisCouverts)) return [];
     return [...new Set(contribution.moisCouverts.map(extraireCleMois).filter((month): month is string => month !== null))];
   });
+  const startKey = dateDebutCaisse ? extraireCleMois(dateDebutCaisse) : null;
+  if (!startKey) return moisExplicites;
+
   const moisReserves = new Set(moisExplicites.flat());
   const moisAttribues = new Set(moisReserves);
   const resultats = moisExplicites.map((months) => [...months]);
@@ -95,11 +98,12 @@ export const obtenirMoisCouvertsParContributions = (
 };
 
 export const moisImpayesPour = (
-  dateDebutCaisse: string,
+  dateDebutCaisse: string | null,
   moisAttendusTotal: number,
   contributions: readonly ContributionMonthRecord[]
 ): string[] => {
-  const premierMois = extraireCleMois(dateDebutCaisse) || extraireCleMois(DATE_DEBUT_CAISSE_PAR_DEFAUT)!;
+  const premierMois = dateDebutCaisse ? extraireCleMois(dateDebutCaisse) : null;
+  if (!premierMois || !Number.isFinite(moisAttendusTotal) || moisAttendusTotal <= 0) return [];
   const moisPayes = new Set(obtenirMoisCouvertsParContributions(contributions, dateDebutCaisse).flat());
   const moisImpayes: string[] = [];
   let moisCourant = premierMois;

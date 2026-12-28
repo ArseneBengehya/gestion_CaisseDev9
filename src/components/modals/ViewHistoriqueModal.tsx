@@ -9,14 +9,12 @@ interface ViewHistoriqueModalProps {
   isOpen: boolean;
   onClose: () => void;
   data: StatutMembreContribution | null;
-  montantMensuel?: number;
 }
 
 export default function ViewHistoriqueModal({
   isOpen,
   onClose,
   data,
-  montantMensuel = 5000,
 }: ViewHistoriqueModalProps) {
   const [isFullScreen, setIsFullScreen] = useState(false);
 
@@ -29,7 +27,7 @@ export default function ViewHistoriqueModal({
       isOpen={isOpen}
       onClose={onClose}
       title="Historique des contributions"
-      subtitle={`${data.membre.prenom} ${data.membre.nom} · détail des versements et des mois couverts.`}
+      subtitle={`${data.membre.prenom}  · détail des versements et des mois couverts.`}
       maxWidth="2xl"
       isFullScreen={isFullScreen}
       setIsFullScreen={setIsFullScreen}
